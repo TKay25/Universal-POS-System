@@ -9,6 +9,7 @@ import {
 } from "../core/store.js";
 import { posPreference } from "../core/prefs.js";
 import { branchScope, setBranchScope } from "../core/branch.js";
+import { CATALOG_CHANGED } from "../core/events.js";
 import {
   button, iconButton, modal, drawer, field, textInput, textarea, select, switchControl,
   toast, badge, statusBadge, emptyState, alertBox, confirmDialog, tagInput, menu, moneyInput, searchLoader,
@@ -1686,14 +1687,46 @@ export default async function posView(ctx) {
     el.appendChild(alertBox(error.message, "danger"));
   });
 
+  /* The catalog changed somewhere else: refresh quietly if the till is the
+     visible tab and no dialog is open, otherwise catch up on activation. */
+  let catalogStale = false;
+  let catalogRefreshing = false;
+
+  async function refreshCatalog() {
+    if (catalogRefreshing) return;
+    catalogRefreshing = true;
+    try {
+      await load();
+    } finally {
+      catalogRefreshing = false;
+    }
+  }
+
+  function onCatalogChanged() {
+    const visible = el.closest(".view")?.classList.contains("is-active");
+    if (visible && !document.querySelector(".overlay")) {
+      refreshCatalog().catch(() => { /* keep the current catalog if the reload fails */ });
+      return;
+    }
+    catalogStale = true;
+  }
+  window.addEventListener(CATALOG_CHANGED, onCatalogChanged);
+
   return {
     el,
     destroy: () => {
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(CATALOG_CHANGED, onCatalogChanged);
     },
     onActivate: () => {
+      if (catalogStale) {
+        catalogStale = false;
+        refreshCatalog().catch(() => { /* keep the current catalog if the reload fails */ });
+        return;
+      }
       const search = el.querySelector("[data-pos-search]");
       if (search) search.focus({ preventScroll: true });
     },
+    onRefresh: () => refreshCatalog(),
   };
 }

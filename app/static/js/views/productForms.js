@@ -6,6 +6,7 @@ import { money, qty as fmtQty } from "../core/fmt.js";
 import { get, post, patch, del } from "../core/http.js";
 import { currency, moduleOn } from "../core/store.js";
 import { requireBranchAction } from "../core/branch.js";
+import { announceCatalogChange } from "../core/events.js";
 import { button, iconButton, field, textInput, textarea, select, switchControl, modal, confirmDialog,
   formGrid, moneyInput, fundingPicker, alertBox, emptyState, toast } from "../core/ui.js";
 import { offerOfflineSave } from "../core/offlineUi.js";
@@ -314,7 +315,7 @@ export function openProductForm({
     clear(errorHost);
     const addingStock = trackStock.input.checked && addsStock();
     if (addingStock && !funding.value()) {
-      errorHost.appendChild(alertBox("Say where the money for this stock came from - sales profit or external funds.", "danger"));
+      errorHost.appendChild(alertBox("Choose the funding source - profits from sales or a capital injection.", "danger"));
       funding.picker.focus();
       submit.setLoading(false);
       return;
@@ -356,6 +357,7 @@ export function openProductForm({
         toast("Product created.", "success");
       }
       instance.close();
+      announceCatalogChange("product");
       onSaved();
     } catch (error) {
       errorHost.appendChild(alertBox(error.message + (Object.keys(error.fields || {}).length
@@ -586,7 +588,7 @@ export function openAdjustStock({ product, initialTab = "add", onSaved = () => {
         return;
       }
       if (addingStock() && !funding.value()) {
-        errorHost.appendChild(alertBox("Tell us where the money came from - sales profit or external funds.", "danger"));
+        errorHost.appendChild(alertBox("Choose the funding source - profits from sales or a capital injection.", "danger"));
         funding.picker.focus();
         return;
       }
@@ -605,6 +607,7 @@ export function openAdjustStock({ product, initialTab = "add", onSaved = () => {
         await post(`/products/${product.id}/stock`, stockPayload);
         toast(state.tab === "remove" ? "Stock removed." : "Stock updated.", "success");
         instance.close();
+        announceCatalogChange("stock");
         onSaved();
       } catch (error) {
         if (error.code === "network" && await offerOfflineSave({
@@ -728,6 +731,7 @@ export function openCategoryEditor({
           else await post("/categories", payload);
           toast("Category saved.", "success");
           instance.close();
+          announceCatalogChange("category");
           onSaved();
         } catch (error) {
           errorHost.appendChild(alertBox(error.message, "danger"));
@@ -781,6 +785,7 @@ export function openCategoriesManager({ departments = [], onChanged = () => {} }
           if (!ok) return;
           await del(`/categories/${category.id}`);
           toast("Category deleted.", "success");
+          announceCatalogChange("category");
           await refresh();
         } })));
     }

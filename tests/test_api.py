@@ -60,6 +60,13 @@ def test_login_rejects_bad_credentials(client, owner):
     assert response.status_code == 401
 
 
+def test_api_reads_are_never_browser_cached(client):
+    """A terminal must see fresh categories, departments and stock."""
+    response = client.get("/api/auth/session")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+
+
 def test_self_service_signup_creates_workspace(client):
     response = client.post(
         "/api/auth/register",

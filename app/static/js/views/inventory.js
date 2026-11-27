@@ -5,6 +5,7 @@ import { icon, productIcon } from "../core/icons.js";
 import { money, qty as fmtQty, dateTime } from "../core/fmt.js";
 import { get, post, patch, del, downloadFile } from "../core/http.js";
 import { hasPerm, moduleOn, moduleConfig } from "../core/store.js";
+import { announceCatalogChange } from "../core/events.js";
 import { pageHeader, sectionCard, button, iconButton, table, pagination, badge, toast, alertBox,
   field, textInput, select, modal, menu, statusBadge, formGrid, statCard, segmented, confirmDialog,
   fundingPicker,
@@ -281,6 +282,7 @@ export default async function inventoryView(ctx) {
           onClick: async () => {
             await patch(`/products/${product.id}`, { is_active: !product.is_active });
             toast(product.is_active ? "Product archived." : "Product restored.", "success");
+            announceCatalogChange("product");
             refresh();
           } }
         : null,
@@ -295,6 +297,7 @@ export default async function inventoryView(ctx) {
           if (!confirmed) return;
           await del(`/products/${product.id}`);
           toast("Product removed.", "success");
+          announceCatalogChange("product");
           refresh();
         } }
         : null,
@@ -317,7 +320,7 @@ export default async function inventoryView(ctx) {
         subtitle: "Where the money for your shelves came from",
         body: h("div", { class: "col gap-2" },
           h("div", { class: "small muted" },
-            "Next time you receive stock, say whether it was paid for with sales profit or external funds — the split shows up here.")),
+            "Next time you receive stock, say whether it was paid for with sales profit or a capital injection — the split shows up here.")),
       });
     }
     const bar = (row, tone) => h("div", { class: "col gap-1" },
@@ -509,7 +512,7 @@ export default async function inventoryView(ctx) {
         return;
       }
       if (!funding.value()) {
-        errorHost.appendChild(alertBox("Tell us where the money came from - sales profit or external funds.", "danger"));
+        errorHost.appendChild(alertBox("Choose the funding source - profits from sales or a capital injection.", "danger"));
         funding.picker.focus();
         return;
       }
@@ -528,6 +531,7 @@ export default async function inventoryView(ctx) {
         });
         toast("Stock received.", "success");
         instance.close();
+        announceCatalogChange("stock");
         await loadProducts();
         if (state.tab === "movements") loadMovements();
       } catch (error) {
@@ -668,6 +672,7 @@ export default async function inventoryView(ctx) {
             h("div", { class: "tiny", style: { color: "var(--warning)" } }, `Row ${row.row}: ${row.message}`)))
           : null));
       toast(`Imported ${summary.created} new and updated ${summary.updated} products.`, "success");
+      announceCatalogChange("product");
       await loadProducts();
       if (state.tab === "movements") loadMovements();
     }
@@ -768,11 +773,19 @@ export default async function inventoryView(ctx) {
 
   return {
     el,
-    /* Stock changes elsewhere (sales, lay-bys) should be visible on return. */
+    /* Stock, categories and departments change in other tabs; re-read the
+       catalog (not just the products) whenever this screen comes back. */
     onActivate: () => {
+      state.metaLoaded = false;
       loadProducts();
       if (state.tab === "movements") loadMovements();
       if (state.tab === "suppliers") loadSuppliers();
+    },
+    onRefresh: async () => {
+      state.metaLoaded = false;
+      await loadProducts();
+      if (state.tab === "movements") await loadMovements();
+      if (state.tab === "suppliers") await loadSuppliers();
     },
   };
 }

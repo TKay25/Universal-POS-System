@@ -243,6 +243,10 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        if request.path.startswith("/api/"):
+            # Tenant data changes while the terminal is open: never let the
+            # browser answer a read from its own heuristic cache.
+            response.headers["Cache-Control"] = "no-store"
         if response.mimetype == "text/html":
             response.headers.setdefault(
                 "Content-Security-Policy",

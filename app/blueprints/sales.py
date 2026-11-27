@@ -8,7 +8,6 @@ from flask import Blueprint, Response, jsonify, request
 
 from app.blueprints.helpers import get_scoped
 from app.extensions import db
-from app.services import cache
 from app.models import (
     Category,
     Customer,
@@ -60,10 +59,6 @@ bp = Blueprint("sales", __name__, url_prefix="/api")
 def pos_bootstrap():
     company = current_company()
     user = current_user()
-    cache_key = f"pos-bootstrap:{company.id}:{user.id}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return jsonify(cached)
     pos_cfg = company.module_config("pos")
     show_out_of_stock = bool(company.settings.get("sales", {}).get("show_out_of_stock", True))
 
@@ -130,7 +125,6 @@ def pos_bootstrap():
         ],
         "delivery": {"tax_inclusive": bool(company.module_config("tax_engine").get("prices_include_tax"))},
     }
-    cache.set(cache_key, payload, 60)
     return jsonify(payload)
 
 

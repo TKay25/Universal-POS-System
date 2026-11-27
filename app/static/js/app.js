@@ -8,7 +8,7 @@ import {
   hasPerm, hasAny, companyName, currentUser, currentCompany, preferences, wordmark,
 } from "./core/store.js";
 import { toggleThemePreference, savePreferences } from "./core/prefs.js";
-import { api, get, post } from "./core/http.js";
+import { api, get, post, refreshSession } from "./core/http.js";
 import { tabs } from "./core/tabs.js";
 import { createRouter } from "./core/router.js";
 import {
@@ -729,6 +729,30 @@ function switchBranch(value) {
   toast(scope.all ? "Showing all branches (read-only)." : `Now working in ${scope.label}.`, "info");
 }
 
+/* Topbar refresh: re-read the session (permissions, modules, announcements)
+   and let the current screen pull its own data again. Views that do not expose
+   onRefresh are rebuilt from scratch. */
+async function refreshActiveView(trigger) {
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.classList.add("is-loading");
+  }
+  try {
+    await refreshSession();
+    const instance = tabs.current()?.instance;
+    if (instance?.onRefresh) await instance.onRefresh();
+    else await router?.refresh();
+    toast("Updated with the latest data.", "success");
+  } catch (error) {
+    toast(error?.message || "Could not refresh. Try again.", "danger");
+  } finally {
+    if (trigger) {
+      trigger.classList.remove("is-loading");
+      trigger.disabled = false;
+    }
+  }
+}
+
 function renderTopbar(topbar) {
   clear(topbar);
   const company = currentCompany();
@@ -759,6 +783,11 @@ function renderTopbar(topbar) {
   topbar.appendChild(search);
 
   if (isDeveloper()) topbar.appendChild(companySwitcher());
+
+  topbar.appendChild(iconButton("refresh", {
+    title: "Refresh this screen with the latest data",
+    onClick: (event) => refreshActiveView(event.currentTarget),
+  }));
 
   const announcements = getSession()?.announcements || [];
   if (announcements.length) {
@@ -804,6 +833,8 @@ function renderTopbar(topbar) {
   }
   const user = currentUser();
   topbar.appendChild(iconButton("more", { title: "Account", onClick: (e) => openUserMenu(e.currentTarget) }));
+  // Re-renders (branch change, session refresh, install) must keep the open screen's name.
+  updateTopbarTitle(topbar, tabs.current());
 }
 
 function companySwitcher() {

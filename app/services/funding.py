@@ -1,9 +1,9 @@
-"""Stock funding: was the shelf paid for with trading profit or outside money?
+"""Stock funding: was the shelf paid for with trading profit or fresh capital?
 
 Every stock purchase can record one of two sources:
 
 * ``profit``   — cash the shop generated from sales.
-* ``external`` — owner capital, a loan, an investor or family money.
+* ``external`` — capital injected by an owner, a loan, an investor or family.
 
 The split lets a manager answer "has this business funded its own stock yet?"
 without exporting anything.
@@ -18,7 +18,7 @@ from app.models import StockFunding
 
 SOURCES = {
     "profit": "Profits from sales",
-    "external": "External funds",
+    "external": "Capital injection",
 }
 
 
@@ -30,7 +30,7 @@ def normalize(source: str | None) -> str | None:
     if key not in SOURCES:
         from app.utils import ValidationError
 
-        raise ValidationError({"funding_source": "Choose profits from sales or external funds."})
+        raise ValidationError({"funding_source": "Choose profits from sales or a capital injection."})
     return key
 
 

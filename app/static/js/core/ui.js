@@ -793,11 +793,11 @@ export function searchLoader(input, { idleMs = 900, minVisibleMs = 260 } = {}) {
 
 export const FUNDING_OPTIONS = [
   { value: "profit", label: "Profits from sales" },
-  { value: "external", label: "External funds (owner, loan, investor)" },
+  { value: "external", label: "Capital injection (owner, loan, investor)" },
 ];
 
-/** Pick the money that paid for new stock: sales profit or money from outside. */
-export function fundingPicker({ required = false, label = "Paid with", hint } = {}) {
+/** Pick the money that paid for new stock: sales profit or injected capital. */
+export function fundingPicker({ required = false, label = "Funding source", hint } = {}) {
   const picker = select({
     value: "",
     options: [
@@ -805,7 +805,7 @@ export function fundingPicker({ required = false, label = "Paid with", hint } = 
       ...FUNDING_OPTIONS,
     ],
   });
-  const note = textInput({ placeholder: "e.g. Owner top-up, bank loan, March sales" });
+  const note = textInput({ placeholder: "e.g. Owner capital, bank loan, March sales" });
   return {
     picker,
     note,
@@ -814,9 +814,9 @@ export function fundingPicker({ required = false, label = "Paid with", hint } = 
         label,
         control: picker,
         required,
-        hint: hint || "Cash from sales profit or money brought in from outside the till.",
+        hint: hint || "Sales profit the shop earned, or capital injected into the business.",
       }),
-      field({ label: "Funding note", control: note, hint: "Optional - who provided it or which month's profit." }),
+      field({ label: "Funding note", control: note, hint: "Optional - who injected the capital or which month's profit." }),
     ],
     value: () => picker.value,
     noteValue: () => note.value.trim(),

@@ -6,6 +6,7 @@ import { number, dateTime } from "../core/fmt.js";
 import { get, post, patch, del } from "../core/http.js";
 import { hasPerm, moduleOn } from "../core/store.js";
 import { requireBranchAction } from "../core/branch.js";
+import { announceCatalogChange } from "../core/events.js";
 import { openCategoryEditor, openCategoriesManager } from "./productForms.js";
 import { pageHeader, sectionCard, button, iconButton, badge, toast, alertBox, field, textInput, textarea,
   select, switchControl, modal, confirmDialog, emptyState, statCard, menu, formGrid, searchLoader } from "../core/ui.js";
@@ -157,6 +158,7 @@ export default async function departmentsView(ctx) {
         onClick: async () => {
           await patch(`/departments/${department.id}`, { is_active: !department.is_active });
           toast(department.is_active ? "Department deactivated." : "Department activated.", "success");
+          announceCatalogChange("department");
           load();
         },
       },
@@ -175,6 +177,7 @@ export default async function departmentsView(ctx) {
           if (!ok) return;
           await del(`/departments/${department.id}`);
           toast("Department deleted.", "success");
+          announceCatalogChange("department");
           load();
         },
       },
@@ -252,6 +255,7 @@ export default async function departmentsView(ctx) {
             else await post("/departments", payload);
             toast("Department saved.", "success");
             instance.close();
+            announceCatalogChange("department");
             load();
           } catch (error) {
             clear(errorHost);
@@ -278,5 +282,19 @@ export default async function departmentsView(ctx) {
 
   ctx.tab?.setTitle?.("Departments");
   await load();
-  return { el };
+  let firstActivation = true;
+  return {
+    el,
+    /* Departments and categories can change from another tab (or the POS),
+       so re-read them whenever this screen comes back into view. */
+    onActivate: () => {
+      // tabs.add() activates the tab once right after this view mounted.
+      if (firstActivation) {
+        firstActivation = false;
+        return;
+      }
+      load();
+    },
+    onRefresh: () => load(),
+  };
 }
