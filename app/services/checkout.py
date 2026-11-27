@@ -63,8 +63,6 @@ def complete_sale(company, user, payload: dict) -> Sale:
         raise bad_request("Add at least one item before taking payment.", {"lines": "Cart is empty."})
 
     pos_cfg = company.module_config("pos")
-    inventory_cfg = company.module_config("inventory")
-    allow_negative = bool(inventory_cfg.get("allow_negative", False))
 
     customer = None
     customer_id = payload.get("customer_id")
@@ -76,6 +74,7 @@ def complete_sale(company, user, payload: dict) -> Sale:
         raise bad_request("Select a customer to continue.", {"customer_id": "Customer is required."})
 
     lines: list[dict] = []
+    requested: dict[int, float] = {}
     override_cfg = company.module_config("price_overrides")
     override_module = company.module_enabled("price_overrides")
     for index, raw in enumerate(raw_lines):
@@ -91,11 +90,16 @@ def complete_sale(company, user, payload: dict) -> Sale:
             raise bad_request("Quantities must be numbers.", {"lines": "Invalid quantity."})
         if qty <= 0:
             raise bad_request("Quantities must be greater than zero.", {"lines": "Invalid quantity."})
-        if product.track_stock and not allow_negative and qty > (product.stock_qty or 0):
-            raise bad_request(
-                f"Only {product.stock_qty:g} × {product.name} left in stock.",
-                {"lines": f"Insufficient stock for {product.name}."},
-            )
+        if product.track_stock:
+            # Two cart lines for the same product still draw from one shelf, so
+            # validate the running total, not each line on its own.
+            requested[product.id] = round(requested.get(product.id, 0.0) + qty, 3)
+            available = float(product.stock_qty or 0)
+            if requested[product.id] > available:
+                raise bad_request(
+                    f"Only {available:g} × {product.name} left in stock.",
+                    {"lines": f"Insufficient stock for {product.name}."},
+                )
 
         unit_price = raw.get("unit_price_cents")
         if unit_price not in (None, ""):
@@ -309,7 +313,14 @@ def complete_sale(company, user, payload: dict) -> Sale:
             )
         )
         if product.track_stock:
-            product.stock_qty = round((product.stock_qty or 0) - float(line["qty"]), 3)
+            available = float(product.stock_qty or 0)
+            qty = float(line["qty"])
+            if qty > available:
+                raise bad_request(
+                    f"Only {available:g} × {product.name} left in stock.",
+                    {"lines": f"Insufficient stock for {product.name}."},
+                )
+            product.stock_qty = round(available - qty, 3)
             db.session.add(
                 StockMovement(
                     company_id=company.id,

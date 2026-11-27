@@ -34,6 +34,32 @@ def ensure_columns(engine=None) -> list[str]:
     return added
 
 
+def backfill_non_negative_stock() -> int:
+    """Clamp legacy negative balances to zero and record the correction."""
+    from app.models import Product, StockMovement
+
+    repaired = 0
+    for product in Product.query.filter(Product.stock_qty < 0).all():
+        shortfall = round(-float(product.stock_qty or 0), 3)
+        product.stock_qty = 0
+        db.session.add(
+            StockMovement(
+                company_id=product.company_id,
+                product_id=product.id,
+                user_id=None,
+                qty_delta=shortfall,
+                balance_after=0,
+                reason="correction",
+                reference="system",
+                note="Negative stock reset to zero",
+            )
+        )
+        repaired += 1
+    if repaired:
+        db.session.commit()
+    return repaired
+
+
 def backfill_category_icons() -> int:
     """Give categories created before icons existed the look their products use."""
     from sqlalchemy import func

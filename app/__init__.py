@@ -333,6 +333,12 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
                     from app.schema import backfill_category_icons
 
                     backfill_category_icons()
+                    # Stock can never sit below zero, including rows written by older builds.
+                    from app.schema import backfill_non_negative_stock
+
+                    repaired = backfill_non_negative_stock()
+                    if repaired:
+                        app.logger.warning("Reset negative stock on %s product(s) to zero.", repaired)
                     # Give pre-existing stock its first FIFO cost layer.
                     from app.models import Company
                     from app.services import fifo

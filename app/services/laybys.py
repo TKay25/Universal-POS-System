@@ -66,6 +66,7 @@ def create_layby(company, user, payload: dict) -> Layby:
         raise bad_request("Add at least one item to the lay-by.", {"lines": "No items."})
 
     lines = []
+    requested: dict[int, float] = {}
     for raw in raw_lines:
         product = Product.query.filter_by(id=raw.get("product_id"), company_id=company.id).first()
         if product is None:
@@ -76,12 +77,15 @@ def create_layby(company, user, payload: dict) -> Layby:
             raise bad_request("Quantities must be numbers.", {"lines": "Invalid quantity."})
         if qty <= 0:
             raise bad_request("Quantities must be greater than zero.", {"lines": "Invalid quantity."})
-        allow_negative = bool(company.module_config("inventory").get("allow_negative"))
-        if product.track_stock and not allow_negative and qty > (product.stock_qty or 0):
-            raise bad_request(
-                f"Only {product.stock_qty:g} × {product.name} available to reserve.",
-                {"lines": f"Insufficient stock for {product.name}."},
-            )
+        if product.track_stock:
+            # Repeated lines for one product share the same shelf.
+            requested[product.id] = round(requested.get(product.id, 0.0) + qty, 3)
+            available = float(product.stock_qty or 0)
+            if requested[product.id] > available:
+                raise bad_request(
+                    f"Only {available:g} × {product.name} available to reserve.",
+                    {"lines": f"Insufficient stock for {product.name}."},
+                )
         lines.append(
             {
                 "product": product,
@@ -155,7 +159,14 @@ def create_layby(company, user, payload: dict) -> Layby:
             )
         )
         if product.track_stock:
-            product.stock_qty = round((product.stock_qty or 0) - float(line["qty"]), 3)
+            available = float(product.stock_qty or 0)
+            qty = float(line["qty"])
+            if qty > available:
+                raise bad_request(
+                    f"Only {available:g} × {product.name} available to reserve.",
+                    {"lines": f"Insufficient stock for {product.name}."},
+                )
+            product.stock_qty = round(available - qty, 3)
             db.session.add(
                 StockMovement(
                     company_id=company.id,

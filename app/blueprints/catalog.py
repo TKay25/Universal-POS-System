@@ -334,7 +334,7 @@ def _product_payload(company, *, partial: bool):
         "cost": {"type": "money", "default": 0},
         "unit": {"type": "str", "default": "unit", "max_len": 20},
         "track_stock": {"type": "bool", "default": True},
-        "stock_qty": {"type": "float", "default": 0},
+        "stock_qty": {"type": "float", "default": 0, "min": 0, "label": "Stock"},
         "low_stock_threshold": {"type": "int", "default": 5, "min": 0, "max": 100000},
         "color": {"type": "str", "default": "#5b5bd6", "max_len": 20},
         "icon": {"type": "str", "default": "box", "max_len": 40},
@@ -954,6 +954,9 @@ def inventory_import():
             except ValueError:
                 summary["errors"].append({"row": index, "message": f"Opening stock '{stock_raw}' is not a number."})
                 continue
+            if opening_stock < 0:
+                summary["errors"].append({"row": index, "message": "Opening stock cannot be negative."})
+                continue
 
         if product is None:
             if not name:
@@ -1099,6 +1102,9 @@ def inventory_count():
             counted = float(counted_raw)
         except ValueError:
             errors.append({"row": index, "message": f"Counted quantity '{counted_raw}' is not a number."})
+            continue
+        if counted < 0:
+            errors.append({"row": index, "message": "Counted quantity cannot be negative."})
             continue
         system_qty = float(product.stock_qty or 0)
         variance = round(counted - system_qty, 3)

@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import UniqueConstraint
+from sqlalchemy.orm import validates
 
 from app.defaults import deep_merge, default_preferences, default_settings
 from app.extensions import db
@@ -646,6 +647,11 @@ class Product(TimestampMixin, Base):
     category = db.relationship("Category", back_populates="products")
     department = db.relationship("Department", back_populates="products")
     tax_rate = db.relationship("TaxRate")
+
+    @validates("stock_qty")
+    def _stock_never_negative(self, key, value):
+        """Stock has a hard floor of zero, whatever path tries to write it."""
+        return max(0.0, round(float(value or 0), 3))
 
     @property
     def is_low_stock(self) -> bool:

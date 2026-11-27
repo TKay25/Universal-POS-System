@@ -308,10 +308,14 @@ export default async function inventoryView(ctx) {
       canManageProducts
         ? { label: product.is_active ? "Archive" : "Restore", icon: product.is_active ? "x" : "check", danger: product.is_active,
           onClick: async () => {
-            await patch(`/products/${product.id}`, { is_active: !product.is_active });
-            toast(product.is_active ? "Product archived." : "Product restored.", "success");
-            announceCatalogChange("product");
-            refresh();
+            try {
+              await patch(`/products/${product.id}`, { is_active: !product.is_active });
+              toast(product.is_active ? "Product archived." : "Product restored.", "success");
+              announceCatalogChange("product");
+              refresh();
+            } catch (error) {
+              toast(error.message, "error", product.is_active ? "Product not archived" : "Product not restored");
+            }
           } }
         : null,
       canManageProducts
@@ -323,10 +327,14 @@ export default async function inventoryView(ctx) {
             danger: true,
           });
           if (!confirmed) return;
-          await del(`/products/${product.id}`);
-          toast("Product removed.", "success");
-          announceCatalogChange("product");
-          refresh();
+          try {
+            await del(`/products/${product.id}`);
+            toast("Product removed.", "success");
+            announceCatalogChange("product");
+            refresh();
+          } catch (error) {
+            toast(error.message, "error", "Product not removed");
+          }
         } }
         : null,
     ].filter(Boolean));
@@ -466,9 +474,13 @@ export default async function inventoryView(ctx) {
             render: (row) => iconButton("trash", { size: "sm", variant: "ghost", danger: true, onClick: async () => {
               const ok = await confirmDialog({ title: `Delete ${row.name}?`, message: "Past stock movements keep their reference.", confirmLabel: "Delete", danger: true });
               if (!ok) return;
-              await del(`/company/suppliers/${row.id}`);
-              toast("Supplier removed.", "success");
-              loadSuppliers();
+              try {
+                await del(`/company/suppliers/${row.id}`);
+                toast("Supplier removed.", "success");
+                loadSuppliers();
+              } catch (error) {
+                toast(error.message, "error", "Supplier not removed");
+              }
             } }),
           },
         ],
@@ -497,7 +509,7 @@ export default async function inventoryView(ctx) {
       })),
       placeholder: state.products.length ? "Choose a product" : "No products yet",
     });
-    const quantity = textInput({ type: "number", step: "0.001", placeholder: "0" });
+    const quantity = textInput({ type: "number", step: "0.001", min: "0", placeholder: "0" });
     const buyingPrice = moneyInput({ placeholder: "What you paid per unit", value: product?.cost_cents ? (product.cost_cents / 100).toFixed(2) : "" });
     const sellingPrice = moneyInput({ placeholder: "Optional - updates selling price" });
     const funding = fundingPicker({ required: true });
@@ -564,6 +576,7 @@ export default async function inventoryView(ctx) {
         if (state.tab === "movements") loadMovements();
       } catch (error) {
         errorHost.appendChild(alertBox(error.message, "danger"));
+        toast(error.message, "error", "Stock not received");
       }
     }
 
@@ -678,6 +691,7 @@ export default async function inventoryView(ctx) {
         } catch (error) {
           clear(resultHost);
           errorHost.appendChild(alertBox(error.message, "danger"));
+          toast(error.message, "error", "Bulk stock upload failed");
         }
       });
       bodyHost.appendChild(field({ label: "Filled CSV file", control: picker, hint: "Excel: File → Save as → CSV UTF-8." }));
@@ -741,7 +755,16 @@ export default async function inventoryView(ctx) {
         host.appendChild(h("div", { class: "flex gap-2 mt-3" },
           button("Apply these adjustments", {
             variant: "primary", icon: "check",
-            onClick: async () => { await post(`/inventory/count?apply=1`, { csv, note: currentNote() }); toast("Stock count applied.", "success"); instance.close(); await loadProducts(); },
+            onClick: async () => {
+              try {
+                await post(`/inventory/count?apply=1`, { csv, note: currentNote() });
+                toast("Stock count applied.", "success");
+                instance.close();
+                await loadProducts();
+              } catch (error) {
+                toast(error.message, "error", "Stock count not applied");
+              }
+            },
           })));
       }
       resultHost.appendChild(host);
@@ -789,6 +812,7 @@ export default async function inventoryView(ctx) {
         } catch (error) {
           clear(errorHost);
           errorHost.appendChild(alertBox(error.message, "danger"));
+          toast(error.message, "error", "Supplier not added");
         }
       } })],
     });

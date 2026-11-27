@@ -120,7 +120,7 @@ export function openProductForm({
   const price = moneyInput({ value: product ? (product.price_cents / 100).toFixed(2) : "" });
   const cost = moneyInput({ value: product ? (product.cost_cents / 100).toFixed(2) : "" });
   const unit = textInput({ value: product?.unit || "unit", placeholder: "unit / kg / hour" });
-  const stock = textInput({ type: "number", value: product ? String(product.stock_qty) : "0", step: "0.001" });
+  const stock = textInput({ type: "number", value: product ? String(product.stock_qty) : "0", step: "0.001", min: "0" });
   const threshold = textInput({ type: "number", value: String(product?.low_stock_threshold ?? 5), min: "0" });
   const funding = fundingPicker({ required: false });
   const originalStock = Number(product?.stock_qty || 0);
@@ -368,8 +368,10 @@ export function openProductForm({
       announceCatalogChange("product");
       onSaved();
     } catch (error) {
-      errorHost.appendChild(alertBox(error.message + (Object.keys(error.fields || {}).length
-        ? ` (${Object.values(error.fields).join(" ")})` : ""), "danger"));
+      const message = error.message + (Object.keys(error.fields || {}).length
+        ? ` (${Object.values(error.fields).join(" ")})` : "");
+      errorHost.appendChild(alertBox(message, "danger"));
+      toast(message, "error", isEdit ? "Product not updated" : "Product not created");
       submit.setLoading(false);
     }
   });
@@ -427,6 +429,7 @@ export function openMoveProduct({ product, categories = [], departments = [], on
       onSaved();
     } catch (error) {
       errorHost.appendChild(alertBox(error.message, "danger"));
+      toast(error.message, "error", "Product not moved");
       submit.setLoading(false);
     }
   });
@@ -632,6 +635,7 @@ export function openAdjustStock({ product, initialTab = "add", onSaved = () => {
         }
         clear(errorHost);
         errorHost.appendChild(alertBox(error.message, "danger"));
+        toast(error.message, "error", state.tab === "remove" ? "Stock not removed" : "Stock not updated");
       } finally {
         trigger.setLoading(false);
       }
@@ -751,6 +755,7 @@ export function openCategoryEditor({
           onSaved();
         } catch (error) {
           errorHost.appendChild(alertBox(error.message, "danger"));
+          toast(error.message, "error", "Category not saved");
           trigger.setLoading(false);
         }
       } })],
@@ -799,10 +804,14 @@ export function openCategoriesManager({ departments = [], onChanged = () => {} }
             danger: true,
           });
           if (!ok) return;
-          await del(`/categories/${category.id}`);
-          toast("Category deleted.", "success");
-          announceCatalogChange("category");
-          await refresh();
+          try {
+            await del(`/categories/${category.id}`);
+            toast("Category deleted.", "success");
+            announceCatalogChange("category");
+            await refresh();
+          } catch (error) {
+            toast(error.message, "error", "Category not deleted");
+          }
         } })));
     }
     if (!categories.length) {

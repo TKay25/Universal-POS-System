@@ -257,9 +257,25 @@ export default async function posView(ctx) {
   /* --------------------------------------------------------------------- */
   /* Cart mutations                                                         */
   /* --------------------------------------------------------------------- */
+  /* Stock ceiling for a cart line: Infinity for untracked products, otherwise
+     the quantity the shelf can cover. Stock may never go below zero. */
+  function stockCeiling(product) {
+    return product.track_stock ? Number(product.stock_qty || 0) : Infinity;
+  }
+
+  function cartQtyFor(productId) {
+    return state.cart.reduce((sum, line) => sum + (line.product.id === productId ? line.qty : 0), 0);
+  }
+
   function addProduct(product) {
-    if (product.track_stock && product.stock_qty <= 0 && !((state.config.inventory || {}).allow_negative)) {
+    const ceiling = stockCeiling(product);
+    if (ceiling <= 0) {
       toast(`${product.name} is out of stock.`, "warning");
+      return;
+    }
+    const inCart = cartQtyFor(product.id);
+    if (inCart + 1 > ceiling) {
+      toast(`Only ${fmtQty(ceiling)} of ${product.name} in stock — ${fmtQty(inCart)} already in the cart.`, "warning", "Not enough stock");
       return;
     }
     const existing = state.cart.find((line) => line.product.id === product.id && !line.note && line.unitPrice === product.price_cents);
@@ -319,6 +335,7 @@ export default async function posView(ctx) {
   let scanAt = 0;
   function onScanKey(event) {
     if (!el.isConnected || el.offsetParent === null) return;
+    if (event.defaultPrevented) return;
     if (!moduleOn("barcode") || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector(".modal, dialog[open]")) return;
     const target = event.target;
@@ -352,9 +369,9 @@ export default async function posView(ctx) {
       return;
     }
     const product = line.product;
-    const allowNegative = Boolean((state.config.inventory || {}).allow_negative);
-    if (product.track_stock && !allowNegative && next > product.stock_qty) {
-      toast(`Only ${fmtQty(product.stock_qty)} of ${product.name} left.`, "warning");
+    const otherLines = cartQtyFor(product.id) - line.qty;
+    if (next + otherLines > stockCeiling(product)) {
+      toast(`Only ${fmtQty(stockCeiling(product))} of ${product.name} left.`, "warning");
       return;
     }
     line.qty = next;
@@ -422,6 +439,8 @@ export default async function posView(ctx) {
         const term = e.target.value.trim();
         if (!term) return;
         // Enter means "this is a complete code" — scan it instead of filtering.
+        // Stop the document-level scanner from handling the same keystroke twice.
+        e.preventDefault();
         if (await scanCode(term)) {
           e.target.value = "";
           state.search = "";
@@ -544,9 +563,8 @@ export default async function posView(ctx) {
       return;
     }
     for (const product of items) {
-      const allowNegative = Boolean((state.config.inventory || {}).allow_negative);
       const tracked = Boolean(product.track_stock);
-      const out = tracked && product.stock_qty <= 0 && !allowNegative;
+      const out = tracked && product.stock_qty <= 0;
       const low = tracked && !out && product.stock_qty <= (product.low_stock_threshold ?? 0);
       const stockState = out ? "is-out" : low ? "is-low" : tracked ? "is-in" : "";
       const tile = h("button", {
@@ -636,6 +654,8 @@ export default async function posView(ctx) {
     } else {
       state.cart.forEach((line) => {
         const lineTotal = Math.round(line.unitPrice * line.qty) - (line.discount || 0);
+        const otherLines = cartQtyFor(line.product.id) - line.qty;
+        const lineMax = stockCeiling(line.product) - otherLines;
         const row = h("div", { class: "cart-line" },
           h("div", { class: "cart-line__name" }, line.product.name),
           h("div", { class: "cart-line__amount" }, money(lineTotal)),
@@ -649,9 +669,16 @@ export default async function posView(ctx) {
               h("button", { type: "button", title: "Less", onClick: () => changeQty(line, -1) }, icon("minus")),
               h("input", {
                 type: "number", value: line.qty, min: "0", step: "1",
+                max: Number.isFinite(lineMax) ? String(Math.max(0, lineMax)) : undefined,
                 onChange: (e) => {
-                  const value = Number(e.target.value) || 0;
-                  if (value <= 0) { removeLine(line); return; }
+                  const requested = Number(e.target.value) || 0;
+                  if (requested <= 0) { removeLine(line); return; }
+                  let value = requested;
+                  if (Number.isFinite(lineMax) && value > lineMax) {
+                    value = Math.max(0, lineMax);
+                    toast(`Only ${fmtQty(stockCeiling(line.product))} of ${line.product.name} in stock${otherLines > 0 ? ` (${fmtQty(otherLines)} already in the cart)` : ""}.`, "warning");
+                    if (value <= 0) { removeLine(line); return; }
+                  }
                   line.qty = value;
                   renderCart();
                 },
@@ -1113,12 +1140,20 @@ export default async function posView(ctx) {
   function resume(hold, { charge = false } = {}) {
     const payload = hold.payload || {};
     const cart = [];
+    let clamped = 0;
+    const heldQty = (productId) => cart.reduce((sum, line) => sum + (line.product.id === productId ? line.qty : 0), 0);
     for (const raw of payload.cart || []) {
       const product = state.products.find((entry) => entry.id === raw.product_id);
       if (!product) continue;
+      let qty = Number(raw.qty) || 1;
+      if (heldQty(product.id) + qty > stockCeiling(product)) {
+        qty = Math.max(0, stockCeiling(product) - heldQty(product.id));
+        clamped += 1;
+      }
+      if (qty <= 0) continue;
       cart.push({
         product,
-        qty: raw.qty || 1,
+        qty,
         unitPrice: raw.unit_price_cents ?? product.price_cents,
         discount: raw.discount_cents || 0,
         note: raw.note || "",
@@ -1139,6 +1174,9 @@ export default async function posView(ctx) {
     document.querySelectorAll(".overlay").forEach((node) => node.remove());
     renderLeft();
     renderCart();
+    if (clamped) {
+      toast("Some items were reduced to the stock available.", "warning", "Stock changed since this order was held");
+    }
     if (charge && state.cart.length) {
       openPayment();
     } else {
@@ -1404,6 +1442,7 @@ export default async function posView(ctx) {
           return;
         }
         errorHost.appendChild(alertBox(error.message, "danger"));
+        toast(error.message, "error", "Sale not completed");
       } finally {
         submit.setLoading(false);
       }

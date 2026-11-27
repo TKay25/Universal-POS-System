@@ -673,6 +673,54 @@ def test_bulk_import_accepts_template_headers_and_count_applies_variances(client
     assert client.get(f"/api/products/{drill['id']}", headers=headers).get_json()["item"]["stock_qty"] == 10
 
 
+def test_layby_cannot_reserve_more_than_stock(client, owner):
+    headers = owner["headers"]
+    product = make_product(client, headers, stock_qty=3)
+    customer = client.post("/api/customers", json={"name": "Layby Limit"}, headers=headers).get_json()["item"]
+
+    response = client.post(
+        "/api/laybys",
+        json={
+            "customer_id": customer["id"],
+            "lines": [
+                {"product_id": product["id"], "qty": 2},
+                {"product_id": product["id"], "qty": 2},
+            ],
+            "deposit_amount": "10.00",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 422
+    assert "available to reserve" in response.get_json()["error"]["message"].lower()
+    assert client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]["stock_qty"] == 3
+
+
+def test_bulk_import_and_count_reject_negative_quantities(client, owner):
+    headers = owner["headers"]
+    imported = client.post(
+        "/api/inventory/import",
+        json={"csv": "SKU,Name,OpeningStock\nNEG-1,Negative Stock Item,-5\n"},
+        headers=headers,
+    )
+    assert imported.status_code == 200, imported.get_json()
+    summary = imported.get_json()
+    assert summary["created"] == 0
+    assert "negative" in summary["errors"][0]["message"].lower()
+    assert client.get("/api/products?q=Negative Stock Item", headers=headers).get_json()["items"] == []
+
+    product = make_product(client, headers, stock_qty=4)
+    counted = client.post(
+        "/api/inventory/count?apply=1",
+        json={"csv": f"SKU,Name,CountedQty\n{product['sku']},{product['name']},-2\n"},
+        headers=headers,
+    )
+    assert counted.status_code == 200, counted.get_json()
+    body = counted.get_json()
+    assert body["applied"] == 0
+    assert "negative" in body["errors"][0]["message"].lower()
+    assert client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]["stock_qty"] == 4
+
+
 def test_insights_returns_management_snapshot(client, owner):
     headers = owner["headers"]
     product = make_product(client, headers)

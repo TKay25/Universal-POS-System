@@ -64,10 +64,7 @@ def pos_bootstrap():
 
     products = Product.query.filter_by(company_id=company.id, is_active=True).order_by(Product.name).all()
     if not show_out_of_stock:
-        products = [
-            p for p in products
-            if not p.track_stock or p.stock_qty > 0 or company.module_config("inventory").get("allow_negative")
-        ]
+        products = [p for p in products if not p.track_stock or p.stock_qty > 0]
 
     categories = (
         Category.query.filter_by(company_id=company.id, is_active=True)

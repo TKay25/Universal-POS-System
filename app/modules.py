@@ -59,7 +59,6 @@ MODULE_CATALOG: list[dict] = [
         "permissions": ["inventory.manage"],
         "schema": [
             {"key": "low_stock_threshold", "label": "Default low-stock threshold", "type": "number", "default": 5, "min": 0, "max": 10000},
-            {"key": "allow_negative", "label": "Allow selling out-of-stock items", "type": "bool", "default": False},
             {"key": "receive_reason_required", "label": "Require a reason for adjustments", "type": "bool", "default": True},
         ],
     },

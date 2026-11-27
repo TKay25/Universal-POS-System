@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from app.extensions import db
-from app.models import Product, Sale, StockMovement, User
+from app.models import Company, Product, Sale, StockMovement, User
 from tests.conftest import csrf, login
 
 
@@ -218,6 +218,69 @@ def test_stock_adjustment_records_a_movement(client, owner, app):
     with app.app_context():
         movement = StockMovement.query.filter_by(product_id=product_id, reason="receive").first()
         assert movement is not None and movement.qty_delta == 6
+
+
+def test_stock_can_never_go_below_zero(client, owner, app):
+    headers = owner["headers"]
+    product_id = create_product(client, headers, stock=3)
+    method = bootstrap(client)["payment_methods"][0]
+
+    # Two lines for the same product still share one shelf, so the totals are checked.
+    oversold = client.post(
+        "/api/sales",
+        json={
+            "lines": [
+                {"product_id": product_id, "qty": 2},
+                {"product_id": product_id, "qty": 2},
+            ],
+            "payments": [{"method_id": method["id"], "amount_cents": 4000, "tendered_cents": 4000}],
+        },
+        headers=headers,
+    )
+    assert oversold.status_code == 422
+    assert "stock" in oversold.get_json()["error"]["message"].lower()
+    with app.app_context():
+        assert db.session.get(Product, product_id).stock_qty == 3
+
+    # The old "allow negative stock" switch can no longer open the door.
+    with app.app_context():
+        company = Company.query.first()
+        company.set_module("inventory", True, {"allow_negative": True})
+        db.session.commit()
+    still_blocked = checkout(client, headers, product_id, method["id"], 4000, qty=4)
+    assert still_blocked.status_code == 422
+    with app.app_context():
+        assert db.session.get(Product, product_id).stock_qty == 3
+
+    # Manual edits and adjustments cannot write a negative balance either.
+    patched = client.patch(f"/api/products/{product_id}", json={"stock_qty": -2}, headers=headers)
+    assert patched.status_code == 422
+    adjusted = client.post(
+        f"/api/products/{product_id}/stock",
+        json={"mode": "set", "qty": -1, "reason": "count"},
+        headers=headers,
+    )
+    assert adjusted.status_code == 422
+    with app.app_context():
+        assert db.session.get(Product, product_id).stock_qty == 3
+
+
+def test_legacy_negative_stock_is_repaired(client, owner, app):
+    headers = owner["headers"]
+    product_id = create_product(client, headers, stock=2)
+
+    with app.app_context():
+        from sqlalchemy import text
+
+        from app.schema import backfill_non_negative_stock
+
+        # Simulate a row written before the hard floor existed.
+        db.session.execute(text("UPDATE products SET stock_qty = -3 WHERE id = :id"), {"id": product_id})
+        db.session.commit()
+        assert backfill_non_negative_stock() == 1
+        assert db.session.get(Product, product_id).stock_qty == 0
+        movement = StockMovement.query.filter_by(product_id=product_id, reference="system").first()
+        assert movement is not None and movement.qty_delta == 3
 
 
 def test_receipt_contains_barcode_and_number(client, owner):
