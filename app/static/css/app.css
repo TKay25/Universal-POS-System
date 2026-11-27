@@ -2042,6 +2042,9 @@ html[data-overlay] .auth { overflow: hidden; }
   border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
 }
 .mhero__label { font-size: calc(var(--type-scale, 1) * 10.5px); text-transform: uppercase; letter-spacing: .09em; color: var(--text-3); font-weight: 640; }
+.mhero__top { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--space-scale, 1) * 8px); }
+.mcard__tools { display: flex; align-items: center; gap: calc(var(--space-scale, 1) * 6px); min-width: 0; }
+.mcard__tools .mcard__hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mhero__value { font-size: calc(var(--type-scale, 1) * 31px); font-weight: 720; letter-spacing: -.035em; margin-top: calc(var(--space-scale, 1) * 2px); font-variant-numeric: tabular-nums; }
 .mhero__meta { display: flex; flex-wrap: wrap; gap: calc(var(--space-scale, 1) * 6px); margin-top: 10px; }
 .mchip {

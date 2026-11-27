@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections import Counter
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from app.extensions import db
 from app.models import AuditLog, retention_cutoff
-from app.security import company_required, current_company, login_required, module_required, permission_required
-from app.utils import paginate, parse_date, search_arg
+from app.security import (
+    company_required, current_company, current_user, forbidden, login_required, module_required,
+    permission_required,
+)
+from app.utils import date_range, paginate, parse_date, search_arg
 
 bp = Blueprint("activity", __name__, url_prefix="/api/activity")
 
@@ -31,13 +34,8 @@ def _bounds(company):
     return local_range_bounds(start_day or end_day, end_day or start_day, company)
 
 
-@bp.get("")
-@login_required
-@company_required
-@module_required("audit_log")
-@permission_required("audit.view")
-def activity_feed():
-    company = current_company()
+def _filtered(company):
+    """The audit rows that match the current search and area filters."""
     query = _retained(AuditLog.query.filter(AuditLog.company_id == company.id), company)
 
     term = search_arg()
@@ -62,6 +60,17 @@ def activity_feed():
     actor = request.args.get("actor", type=int)
     if actor:
         query = query.filter(AuditLog.user_id == actor)
+    return query
+
+
+@bp.get("")
+@login_required
+@company_required
+@module_required("audit_log")
+@permission_required("audit.view")
+def activity_feed():
+    company = current_company()
+    query = _filtered(company)
 
     bounds = _bounds(company)
     if bounds:
@@ -69,6 +78,63 @@ def activity_feed():
 
     items, meta = paginate(query.order_by(AuditLog.created_at.desc()), default_per_page=40)
     return jsonify({"items": [entry.to_dict() for entry in items], "meta": meta})
+
+
+@bp.get("/export.pdf")
+@login_required
+@company_required
+@module_required("audit_log")
+@permission_required("audit.view")
+def activity_pdf():
+    """A branded, printable audit trail for the selected period."""
+    from app.services.pdf import render_report_pdf
+    from app.services.timezones import to_local
+
+    company = current_company()
+    if not current_user().has_permission("reports.export"):
+        forbidden("Exporting the activity log needs the 'reports.export' permission.")
+
+    start, end = date_range(request.args, default_days=30, company=company)
+    query = _filtered(company).filter(AuditLog.created_at >= start, AuditLog.created_at <= end)
+    entries = query.order_by(AuditLog.created_at.desc()).limit(1200).all()
+
+    rows = []
+    people = set()
+    for entry in entries:
+        actor = entry.actor_name or entry.actor_email or "System"
+        people.add(actor)
+        rows.append([
+            to_local(entry.created_at, company).strftime("%d %b %Y %H:%M"),
+            entry.action or "",
+            entry.summary or entry.entity or "",
+            actor,
+        ])
+
+    payload = render_report_pdf(
+        company=company,
+        title="Activity log",
+        subtitle=f"{len(rows):,} recorded action{'s' if len(rows) != 1 else ''}",
+        period_label=f"{start:%d %b %Y} — {end:%d %b %Y}",
+        columns=[
+            {"key": "when", "label": "When", "type": "text"},
+            {"key": "action", "label": "Action", "type": "text"},
+            {"key": "summary", "label": "Detail", "type": "text"},
+            {"key": "actor", "label": "Person", "type": "text"},
+        ],
+        rows=rows,
+        kpis=[
+            {"label": "Actions", "value": f"{len(rows):,}", "hint": "in this period"},
+            {"label": "People", "value": f"{len(people):,}", "hint": "with recorded actions"},
+            {"label": "Range", "value": f"{(end - start).days + 1}d", "hint": "selected window"},
+        ],
+        footer_note="Drawn from the workspace audit trail, kept for the retention period configured in Settings.",
+    )
+    response = Response(payload, mimetype="application/pdf")
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="activity-{start.date()}-to-{end.date()}.pdf"'
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.get("/facets")

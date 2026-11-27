@@ -257,8 +257,15 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
     const margin = salesCents ? (profitCents / salesCents) * 100 : 0;
 
     body.appendChild(h("section", { class: "mcard mhero" },
-      h("div", { class: "mhero__label" },
-        `Sales · ${state.period === "custom" ? periodLabel() : periodLabel().toLowerCase()}`),
+      h("div", { class: "mhero__top" },
+        h("div", { class: "mhero__label" },
+          `Sales · ${state.period === "custom" ? periodLabel() : periodLabel().toLowerCase()}`),
+        hasPerm("reports.export")
+          ? iconButton("download", {
+            size: "sm", variant: "ghost", title: "Download summary PDF",
+            onClick: (event) => runDownload("summary", "pdf", event.currentTarget, "Summary"),
+          })
+          : null),
       h("div", { class: "mhero__value" }, money(salesCents)),
       h("div", { class: "mhero__meta" },
         h("span", { class: `mchip ${profitCents >= 0 ? "is-good" : "is-bad"}` },
@@ -396,7 +403,14 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
     body.appendChild(h("section", { class: "mcard" },
       h("div", { class: "mcard__head" },
         h("div", { class: "mcard__title" }, "Transactions"),
-        h("span", { class: "mcard__hint" }, periodLabel())),
+        h("div", { class: "mcard__tools" },
+          h("span", { class: "mcard__hint" }, periodLabel()),
+          hasPerm("reports.export")
+            ? iconButton("download", {
+              size: "sm", variant: "ghost", title: "Download sales PDF",
+              onClick: (event) => runDownload("sales", "pdf", event.currentTarget, "Sales"),
+            })
+            : null)),
       search,
       items.length
         ? h("div", { class: "mlist" }, items.map((sale) => h("button", {
@@ -473,10 +487,10 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
         })));
   }
 
-  async function runDownload(key, format, trigger, label) {
+  async function runDownload(key, format, trigger, label, path = "") {
     const overlay = busyOverlay(`Preparing ${label}…`);
     try {
-      await withButtonSpinner(trigger, () => downloadFile(`/reports/${key}.${format}`, range()));
+      await withButtonSpinner(trigger, () => downloadFile(path || `/reports/${key}.${format}`, range()));
       toast(`${label} ${format.toUpperCase()} downloaded.`, "success");
     } catch (error) {
       toast(error.message, "error");
@@ -509,8 +523,15 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
       body.appendChild(h("section", { class: "mcard" },
         h("div", { class: "mcard__head" },
           h("div", { class: "mcard__title" }, "Stock value"),
-          h("span", { class: "mcard__hint" },
-            `${number(summary.products, 0)} tracked · ${margin.toFixed(1)}% margin`)),
+          h("div", { class: "mcard__tools" },
+            h("span", { class: "mcard__hint" },
+              `${number(summary.products, 0)} tracked · ${margin.toFixed(1)}% margin`),
+            canExport
+              ? iconButton("download", {
+                size: "sm", variant: "ghost", title: "Download inventory valuation PDF",
+                onClick: (event) => runDownload("inventory", "pdf", event.currentTarget, "Inventory valuation"),
+              })
+              : null)),
         h("div", { class: "mrows" },
           moneyRow("At cost", summary.cost_cents),
           moneyRow("Expected sales", summary.retail_cents),
@@ -572,7 +593,14 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
     body.appendChild(h("section", { class: "mcard" },
       h("div", { class: "mcard__head" },
         h("div", { class: "mcard__title" }, "Activity log"),
-        h("span", { class: "mcard__hint" }, periodLabel())),
+        h("div", { class: "mcard__tools" },
+          h("span", { class: "mcard__hint" }, periodLabel()),
+          hasPerm("reports.export") && hasPerm("audit.view")
+            ? iconButton("download", {
+              size: "sm", variant: "ghost", title: "Download activity PDF",
+              onClick: (event) => runDownload("activity", "pdf", event.currentTarget, "Activity log", "/activity/export.pdf"),
+            })
+            : null)),
       search,
       items.length
         ? h("div", { class: "mfeed" }, items.map((entry) => h("div", { class: "mfeed__row" },

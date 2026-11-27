@@ -768,6 +768,21 @@ def test_report_pdfs_are_valid_and_include_profit(client, owner):
     assert all("profit_cents" in row and "cost_cents" in row for row in series)
 
 
+def test_activity_log_pdfs_download_from_the_mobile_tab(client, owner):
+    headers = owner["headers"]
+    make_product(client, headers)  # leaves an audit entry behind
+
+    params = {"from": (date.today() - timedelta(days=1)).isoformat(),
+              "to": (date.today() + timedelta(days=1)).isoformat()}
+    response = client.get("/api/activity/export.pdf", query_string=params, headers=headers)
+    assert response.status_code == 200, response.get_json()
+    assert response.mimetype == "application/pdf"
+    assert response.data.startswith(b"%PDF")
+    assert len(response.data) > 2000
+    assert "attachment" in response.headers["Content-Disposition"]
+    assert "activity-" in response.headers["Content-Disposition"]
+
+
 def test_low_stock_report_and_mobile_snapshot(client, owner):
     headers = owner["headers"]
     product = make_product(client, headers, stock_qty=5, low_stock_threshold=5)
@@ -811,6 +826,13 @@ def test_low_stock_report_and_mobile_snapshot(client, owner):
     assert [row["date"] for row in data["series"]][-1] == local_today(None).isoformat()
     assert data["departments"], "summary needs a department breakdown"
     assert data["branches"], "summary needs a branch breakdown"
+    live = client.get("/api/reports/inventory", headers=headers).get_json()["rows"]
+    assert data["stock_value"]["products"] == len(live)
+    assert data["stock_value"]["cost_cents"] == sum(int(row[6]) for row in live)
+    assert data["stock_value"]["retail_cents"] == sum(int(round(row[2] * row[5])) for row in live)
+    assert data["stock_value"]["profit_cents"] == (
+        data["stock_value"]["retail_cents"] - data["stock_value"]["cost_cents"]
+    )
     download_keys = [item["key"] for item in data["downloads"]]
     assert download_keys[:2] == ["summary", "sales"]
     assert "low_stock" in download_keys
