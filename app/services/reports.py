@@ -500,7 +500,7 @@ def low_stock_items(company, limit: int | None = None) -> list[dict]:
 
 
 def mobile_snapshot(company, start: datetime, end: datetime, location_id: int | None = None) -> dict:
-    """Everything the phone app shows for one period: six targeted queries."""
+    """Everything the phone app shows for one period: the summary queries it needs."""
     statuses = REVENUE_STATUSES
     branch_clause = [Sale.location_id == location_id] if location_id else []
     scope = (
@@ -590,6 +590,7 @@ def mobile_snapshot(company, start: datetime, end: datetime, location_id: int | 
     ).all()
 
     stock = low_stock_items(company)
+    valuation = stock_valuation(company)
     previous = _previous_period_totals(company, start, end, statuses, branch_clause)
     departments = _department_mix(company.id, start, end, statuses, branch_clause)
     return {
@@ -606,6 +607,7 @@ def mobile_snapshot(company, start: datetime, end: datetime, location_id: int | 
             "out_count": len([item for item in stock if item["stock"] <= 0]),
             "items": stock,
         },
+        "stock_value": valuation,
         "local_today": to_local(utcnow(), company).date().isoformat(),
         "generated_at": iso(utcnow()),
     }

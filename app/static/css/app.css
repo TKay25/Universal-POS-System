@@ -2007,6 +2007,13 @@ html[data-overlay] .auth { overflow: hidden; }
 .mcard__hint { font-size: calc(var(--type-scale, 1) * 11px); color: var(--text-3); }
 .mcard__note { font-size: calc(var(--type-scale, 1) * 11.5px); color: var(--text-2); line-height: 1.45; margin-top: calc(var(--space-scale, 1) * 8px); }
 
+/* Home snapshot: stock numbers under the sales hero. */
+.mstats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--space-scale, 1) * 8px); }
+.mstat { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: calc(var(--space-scale, 1) * 9px) calc(var(--space-scale, 1) * 10px); border: 1px solid var(--hairline); border-radius: 11px; background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.mstat__label { font-size: calc(var(--type-scale, 1) * 10.4px); color: var(--text-3); }
+.mstat__value { font-size: calc(var(--type-scale, 1) * 14.6px); font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mstat__value.is-good { color: var(--success); }
+
 /* Money on the phone: label left, value right, one line each at any width. */
 .mval { font-variant-numeric: tabular-nums; }
 .mval--good { color: var(--success); }

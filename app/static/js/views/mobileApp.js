@@ -267,6 +267,27 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
         h("span", { class: "mchip" }, icon("receipt"), `${number(cards.transactions)} sales`),
         h("span", { class: "mchip" }, icon("cash"), `${money(cards.average_ticket_cents)} avg`))));
 
+    const valuation = data.stock_value || null;
+    if (valuation) {
+      const expectedMargin = valuation.retail_cents
+        ? (valuation.profit_cents / valuation.retail_cents) * 100
+        : 0;
+      const metric = (label, value, tone = "") => h("div", { class: "mstat" },
+        h("span", { class: "mstat__label" }, label),
+        h("span", { class: `mstat__value${tone ? ` ${tone}` : ""}` }, value));
+      body.appendChild(h("section", { class: "mcard" },
+        h("div", { class: "mcard__head" },
+          h("div", { class: "mcard__title" }, "Stock value"),
+          h("span", { class: "mcard__hint" }, `${number(valuation.products, 0)} tracked`)),
+        h("div", { class: "mstats" },
+          metric("Stock value", money(valuation.cost_cents)),
+          metric("Expected sales", money(valuation.retail_cents)),
+          metric("Profit", money(valuation.profit_cents), valuation.profit_cents > 0 ? "is-good" : ""),
+          metric("Profit margin", `${expectedMargin.toFixed(1)}%`)),
+        h("div", { class: "mcard__note" },
+          "What the shelves are worth today, and what they return if everything sells at the listed price.")));
+    }
+
     const advice = data.advice;
     if (advice && advice.headline) {
       body.appendChild(h("section", { class: `mcard madvice is-${advice.tone || "info"}` },
