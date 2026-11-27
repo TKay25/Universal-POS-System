@@ -261,8 +261,8 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
         h("div", { class: "mhero__label" },
           `Sales · ${state.period === "custom" ? periodLabel() : periodLabel().toLowerCase()}`),
         hasPerm("reports.export")
-          ? iconButton("download", {
-            size: "sm", variant: "ghost", title: "Download summary PDF",
+          ? button("PDF", {
+            size: "sm", variant: "soft", icon: "download", title: "Download summary PDF",
             onClick: (event) => runDownload("summary", "pdf", event.currentTarget, "Summary"),
           })
           : null),
@@ -406,8 +406,8 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
         h("div", { class: "mcard__tools" },
           h("span", { class: "mcard__hint" }, periodLabel()),
           hasPerm("reports.export")
-            ? iconButton("download", {
-              size: "sm", variant: "ghost", title: "Download sales PDF",
+            ? button("PDF", {
+              size: "sm", variant: "soft", icon: "download", title: "Download sales PDF",
               onClick: (event) => runDownload("sales", "pdf", event.currentTarget, "Sales"),
             })
             : null)),
@@ -527,8 +527,8 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
             h("span", { class: "mcard__hint" },
               `${number(summary.products, 0)} tracked · ${margin.toFixed(1)}% margin`),
             canExport
-              ? iconButton("download", {
-                size: "sm", variant: "ghost", title: "Download inventory valuation PDF",
+              ? button("PDF", {
+                size: "sm", variant: "soft", icon: "download", title: "Download inventory valuation PDF",
                 onClick: (event) => runDownload("inventory", "pdf", event.currentTarget, "Inventory valuation"),
               })
               : null)),
@@ -596,8 +596,8 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
         h("div", { class: "mcard__tools" },
           h("span", { class: "mcard__hint" }, periodLabel()),
           hasPerm("reports.export") && hasPerm("audit.view")
-            ? iconButton("download", {
-              size: "sm", variant: "ghost", title: "Download activity PDF",
+            ? button("PDF", {
+              size: "sm", variant: "soft", icon: "download", title: "Download activity PDF",
               onClick: (event) => runDownload("activity", "pdf", event.currentTarget, "Activity log", "/activity/export.pdf"),
             })
             : null)),
