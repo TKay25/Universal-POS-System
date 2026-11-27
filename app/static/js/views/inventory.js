@@ -29,10 +29,13 @@ export default async function inventoryView(ctx) {
       await downloadFile("/products-export.csv");
       toast("Products exported.", "success");
     } }),
-    canManageProducts ? button("Categories", { icon: "tag", onClick: () => openCategoriesManager({
-      departments: state.departments,
-      onChanged: () => { state.metaLoaded = false; refresh(); },
-    }) }) : null,
+    canManageProducts ? button("Categories", { icon: "tag", onClick: async () => {
+      await ensureMeta({ notify: true });
+      openCategoriesManager({
+        departments: state.departments,
+        onChanged: () => { state.metaLoaded = false; refresh(); },
+      });
+    } }) : null,
     canManageStock ? button("Bulk tools", { icon: "upload", onClick: openBulkModal }) : null,
     canManageProducts ? button("Add product", { variant: "primary", icon: "box", onClick: () => openCreateProduct() }) : null,
   ].filter(Boolean);
@@ -213,21 +216,39 @@ export default async function inventoryView(ctx) {
 
   const supplierTableHost = h("div");
 
-  async function loadProducts() {
-    const needsMeta = !state.metaLoaded;
-    const [data, categoryData, taxData] = await Promise.all([
-      get("/products", { per_page: 200, active: "1" }),
-      needsMeta ? get("/categories").catch(() => ({ items: [], departments: [] })) : null,
-      needsMeta ? get("/company/taxes").catch(() => ({ items: [] })) : null,
+  /* Categories, departments and taxes are only marked loaded when the calls
+     actually succeeded, so a transient failure is retried instead of leaving
+     the product form with empty dropdowns. */
+  async function loadCatalogMeta() {
+    const [categoryData, taxData] = await Promise.all([
+      get("/categories").catch(() => null),
+      get("/company/taxes").catch(() => null),
     ]);
-    state.products = data.items;
-    state.customFields = data.custom_fields || [];
     if (categoryData) {
       state.categories = categoryData.items || [];
       state.departments = categoryData.departments || [];
     }
     if (taxData) state.taxes = taxData.items || [];
     state.metaLoaded = Boolean(categoryData && taxData);
+    return state.metaLoaded;
+  }
+
+  async function ensureMeta({ notify = false } = {}) {
+    if (state.metaLoaded) return true;
+    const ok = await loadCatalogMeta();
+    if (!ok && notify) {
+      toast("Could not load departments and categories. Check your connection and try again.", "warning");
+    }
+    return ok;
+  }
+
+  async function loadProducts() {
+    const [data] = await Promise.all([
+      get("/products", { per_page: 200, active: "1" }),
+      ensureMeta(),
+    ]);
+    state.products = data.items;
+    state.customFields = data.custom_fields || [];
     state.loaded = true;
     await loadFunding();
     renderKpis();
@@ -247,11 +268,13 @@ export default async function inventoryView(ctx) {
     };
   }
 
-  function openCreateProduct() {
+  async function openCreateProduct() {
+    await ensureMeta({ notify: true });
     openProductForm(productFormOptions());
   }
 
-  function openEditProduct(product) {
+  async function openEditProduct(product) {
+    await ensureMeta({ notify: true });
     openProductForm({ ...productFormOptions(product), onPickExisting: null });
   }
 
@@ -268,13 +291,18 @@ export default async function inventoryView(ctx) {
         ? { label: "Set exact count", icon: "sliders", onClick: () => openAdjustStock({ product, initialTab: "set", onSaved: refresh }) }
         : null,
       canManageProducts
-        ? { label: "Move to department / category", icon: "layers",
-          onClick: () => openMoveProduct({ product, categories: state.categories, departments: state.departments, onSaved: refresh }) }
+        ? { label: "Move to department / category", icon: "layers", onClick: async () => {
+          await ensureMeta({ notify: true });
+          openMoveProduct({ product, categories: state.categories, departments: state.departments, onSaved: refresh });
+        } }
         : null,
       { label: "Print label", icon: "barcode", onClick: () => printProductLabel(product) },
       canManageProducts
-        ? { label: "Duplicate", icon: "copy", onClick: () => openProductForm(productFormOptions({
-          ...product, id: null, name: `${product.name} (copy)`, sku: "", barcode: "", stock_qty: 0 })) }
+        ? { label: "Duplicate", icon: "copy", onClick: async () => {
+          await ensureMeta({ notify: true });
+          openProductForm(productFormOptions({
+            ...product, id: null, name: `${product.name} (copy)`, sku: "", barcode: "", stock_qty: 0 }));
+        } }
         : null,
       canManageProducts ? "-" : null,
       canManageProducts
@@ -777,7 +805,7 @@ export default async function inventoryView(ctx) {
        catalog (not just the products) whenever this screen comes back. */
     onActivate: () => {
       state.metaLoaded = false;
-      loadProducts();
+      loadProducts().catch(() => { /* keep what is on screen if the reload fails */ });
       if (state.tab === "movements") loadMovements();
       if (state.tab === "suppliers") loadSuppliers();
     },

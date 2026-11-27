@@ -285,8 +285,16 @@ export function openProductForm({
             : null),
         hint: moduleOn("barcode") ? "Scanned at the till. Leave it blank to mint one later." : "",
       }),
-      field({ label: "Department", control: department }),
-      field({ label: "Category", control: category }),
+      field({
+        label: "Department",
+        control: department,
+        hint: departments.length ? "" : "No departments yet — add one under Departments.",
+      }),
+      field({
+        label: "Category",
+        control: category,
+        hint: categories.length ? "" : "No categories yet — add one from Inventory → Categories.",
+      }),
       field({ label: "Selling price", control: price, required: true, hint: `What customers pay, in ${currency().code}` }),
       field({ label: "Buying price", control: cost, hint: "What you pay your supplier - used for profit." }),
       field({ label: "Tax rate", control: tax }),
@@ -396,7 +404,11 @@ export function openMoveProduct({ product, categories = [], departments = [], on
     subtitle: "Re-filing is instant - sales history keeps its original prices",
     size: "sm",
     body: h("div", { class: "col gap-3" }, errorHost,
-      field({ label: "Department", control: department }),
+      field({
+        label: "Department",
+        control: department,
+        hint: departments.length ? "" : "No departments yet — add one under Departments.",
+      }),
       field({ label: "Category", control: category, hint: "Only categories in the chosen department are listed." })),
     footer: [button("Cancel", { onClick: () => instance.close() }), submit],
   });
@@ -703,7 +715,11 @@ export function openCategoryEditor({
           h("div", { class: "tiny dim" }, "Shown on every product tile in this category"))),
       formGrid([
         field({ label: "Name", control: name, required: true }),
-        field({ label: "Department", control: department }),
+        field({
+          label: "Department",
+          control: department,
+          hint: departments.length ? "" : "No departments yet — create one on the Departments screen.",
+        }),
       ]),
       field({ label: "Tile colour", control: colorHost }),
       field({ label: "Icon", control: iconHost }),
