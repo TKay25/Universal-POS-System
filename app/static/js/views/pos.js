@@ -101,6 +101,13 @@ export default async function posView(ctx) {
       registers: data.registers || [],
       taxRates: data.taxes,
     });
+    // Cart lines keep their own price/note but must point at the refreshed
+    // product objects so stock caps see voids, refunds and deliveries made
+    // from other screens.
+    for (const line of state.cart) {
+      const fresh = state.products.find((row) => row.id === line.product.id);
+      if (fresh) line.product = fresh;
+    }
     const savedBranch = Number(localStorage.getItem(`pos-branch:${currentCompany()?.slug || "default"}`)) || null;
     state.allBranches = false;
     state.locationId = scope.locationId
@@ -656,6 +663,9 @@ export default async function posView(ctx) {
         const lineTotal = Math.round(line.unitPrice * line.qty) - (line.discount || 0);
         const otherLines = cartQtyFor(line.product.id) - line.qty;
         const lineMax = stockCeiling(line.product) - otherLines;
+        const atMax = Number.isFinite(lineMax) && line.qty >= lineMax;
+        const limitMessage = `Only ${fmtQty(stockCeiling(line.product))} of ${line.product.name} in stock${otherLines > 0 ? ` (${fmtQty(otherLines)} already in the cart)` : ""}.`;
+        let warnedMax = false;
         const row = h("div", { class: "cart-line" },
           h("div", { class: "cart-line__name" }, line.product.name),
           h("div", { class: "cart-line__amount" }, money(lineTotal)),
@@ -670,20 +680,35 @@ export default async function posView(ctx) {
               h("input", {
                 type: "number", value: line.qty, min: "0", step: "1",
                 max: Number.isFinite(lineMax) ? String(Math.max(0, lineMax)) : undefined,
+                onInput: (e) => {
+                  if (!Number.isFinite(lineMax)) return;
+                  const requested = Number(e.target.value);
+                  if (!Number.isFinite(requested) || requested <= lineMax) return;
+                  e.target.value = String(Math.max(0, lineMax));
+                  if (!warnedMax) {
+                    warnedMax = true;
+                    toast(limitMessage, "warning");
+                  }
+                },
                 onChange: (e) => {
                   const requested = Number(e.target.value) || 0;
                   if (requested <= 0) { removeLine(line); return; }
                   let value = requested;
                   if (Number.isFinite(lineMax) && value > lineMax) {
                     value = Math.max(0, lineMax);
-                    toast(`Only ${fmtQty(stockCeiling(line.product))} of ${line.product.name} in stock${otherLines > 0 ? ` (${fmtQty(otherLines)} already in the cart)` : ""}.`, "warning");
+                    toast(limitMessage, "warning");
                     if (value <= 0) { removeLine(line); return; }
                   }
                   line.qty = value;
                   renderCart();
                 },
               }),
-              h("button", { type: "button", title: "More", onClick: () => changeQty(line, 1) }, icon("plus"))),
+              h("button", {
+                type: "button",
+                title: atMax ? "No more stock available" : "More",
+                disabled: atMax,
+                onClick: () => changeQty(line, 1),
+              }, icon("plus"))),
             h("div", { class: "grow" }),
             state.modules.price_overrides && (hasPerm("pos.override") || (state.config.price_overrides || {}).require_pin !== false)
               ? iconButton("edit", { size: "sm", variant: "ghost", title: "Change the price", onClick: () => openPriceOverride(line) })

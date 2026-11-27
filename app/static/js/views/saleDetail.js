@@ -5,6 +5,7 @@ import { icon } from "../core/icons.js";
 import { money, qty as fmtQty, dateTime } from "../core/fmt.js";
 import { hasPerm, moduleConfig, setting } from "../core/store.js";
 import { get, post } from "../core/http.js";
+import { announceCatalogChange } from "../core/events.js";
 import {
   drawer, button, iconButton, statusBadge, table, kvList, modal, field, textarea, switchControl,
   select, toast, badge, alertBox, confirmDialog, moneyInput,
@@ -193,6 +194,8 @@ export async function openSaleDetail(saleId, { onChanged } = {}) {
           method: method.value,
         });
         toast("Refund processed.", "success");
+        // Restocked items must show up on the till and inventory screens.
+        announceCatalogChange("stock");
         refundModal.close();
         await refresh();
       } catch (error) {
@@ -235,6 +238,8 @@ export async function openSaleDetail(saleId, { onChanged } = {}) {
       try {
         await post(`/sales/${sale.id}/void`, { reason: reason.value.trim() });
         toast("Sale voided.", "success");
+        // The void puts the goods back on the shelf; refresh every open screen.
+        announceCatalogChange("stock");
         voidModal.close();
         await refresh();
       } catch (error) {

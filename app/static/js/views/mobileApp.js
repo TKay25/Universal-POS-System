@@ -8,6 +8,7 @@ import {
   currentCompany, currentUser, hasPerm, moduleOn, isDeveloper, impersonating, wordmark,
 } from "../core/store.js";
 import { toggleThemePreference } from "../core/prefs.js";
+import { CATALOG_CHANGED } from "../core/events.js";
 import {
   button, iconButton, menu, toast, alertBox, loadingBlock, statusBadge, emptyState, searchLoader,
 } from "../core/ui.js";
@@ -656,10 +657,20 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
   renderTabs();
   renderBody();
 
+  /* A void or refund elsewhere puts stock back; drop every cached snapshot so
+     the next paint asks the server for fresh numbers instead of showing stale
+     ones until a manual refresh. */
+  function onCatalogChanged() {
+    state.cache = {};
+    renderBody();
+  }
+  window.addEventListener(CATALOG_CHANGED, onCatalogChanged);
+
   return {
     el,
     destroy() {
       clearInterval(state.clockTimer);
+      window.removeEventListener(CATALOG_CHANGED, onCatalogChanged);
     },
   };
 }

@@ -11,6 +11,7 @@ import {
   emptyState, alertBox, moneyText, avatar,
 } from "../core/ui.js";
 import { areaChart, donutChart, barList, legend, heatStrip } from "../core/charts.js";
+import { CATALOG_CHANGED } from "../core/events.js";
 import { openSaleDetail } from "./saleDetail.js";
 
 const PALETTE = ["#5b5bd6", "#22d3ee", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#0ea5e9", "#f97316"];
@@ -24,6 +25,7 @@ export default async function dashboardView(ctx) {
   let onboarding = null;
   let insights = null;
   let loadedAt = 0;
+  let catalogStale = false;
   /* The cockpit and insights default to today, like every other screen. */
   let presetDays = 0;
   const PRESETS = [["Today", 0], ["7 days", 6], ["30 days", 29], ["90 days", 89]];
@@ -486,6 +488,22 @@ export default async function dashboardView(ctx) {
     return inFlight;
   }
 
+  /* A sale voided or refunded elsewhere changes stock and revenue totals; reload
+     on the next visit instead of serving the cached snapshot. */
+  function onCatalogChanged() { catalogStale = true; }
+  window.addEventListener(CATALOG_CHANGED, onCatalogChanged);
+
   ensureLoaded();
-  return { el, onActivate: () => { ensureLoaded(); } };
+  return {
+    el,
+    onActivate: () => {
+      if (catalogStale) {
+        catalogStale = false;
+        ensureLoaded({ force: true });
+        return;
+      }
+      ensureLoaded();
+    },
+    destroy: () => window.removeEventListener(CATALOG_CHANGED, onCatalogChanged),
+  };
 }
