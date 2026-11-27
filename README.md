@@ -275,7 +275,7 @@ lists them — use this table instead.
   Change stock both require it, and the API refuses a receipt without one. Inventory shows
   **Stock value (FIFO)** next to each product.
 - **Where the money came from** — every purchase also records its **funding source**:
-  *profits from sales* or *external funds* (owner capital, a loan, an investor). Inventory's
+  *profits from sales* or a *capital injection* (owner, loan or investor). Inventory's
   **Stock funding** card shows the split, the amount behind each source and the latest
   purchases, so a manager can see how much of the shelf the business funded itself.
 - **Buying price vs selling price** are tracked separately on every product.
