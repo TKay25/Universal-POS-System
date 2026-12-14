@@ -465,6 +465,18 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .page-head__title { font-size: calc(var(--type-scale, 1) * 21px); font-weight: 680; letter-spacing: -.028em; }
 .page-head__sub { color: var(--text-2); font-size: calc(var(--type-scale, 1) * 13px); margin-top: calc(var(--space-scale, 1) * 3px); }
 .page-head__actions { margin-left: auto; display: flex; align-items: center; gap: calc(var(--space-scale, 1) * 8px); flex-wrap: wrap; }
+/* A search box dropped straight into an action row must size to the row:
+   `.input` is 100%-wide for forms, which would push every button onto a new
+   line. A definite width (not a flex-basis) lets the wrapping row measure the
+   whole cluster, so the buttons stay on the first line. */
+.page-head__actions > .input,
+.page-head__actions > .select,
+.card__actions > .input,
+.card__actions > .select {
+  width: 240px;
+  flex: 0 1 auto;
+  min-width: 150px;
+}
 
 /* ---------- buttons ------------------------------------------------------- */
 .btn {
@@ -926,8 +938,11 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   z-index: 100;
   display: grid;
   place-items: center;
-  padding: calc(var(--space-scale, 1) * 22px);
-  overflow: hidden;
+  /* A dialog that outgrows the window must stay reachable: `safe` centring
+     falls back to `start` instead of pushing its top out of the scroll area. */
+  align-content: safe center;
+  padding: var(--overlay-pad);
+  overflow: auto;
   overscroll-behavior: contain;
   animation: fadein 140ms ease;
 }
@@ -938,8 +953,10 @@ html[data-overlay] .auth { overflow: hidden; }
 
 .modal {
   width: min(560px, 100%);
-  max-height: calc(100vh - 44px);
-  max-height: calc(100dvh - 44px);
+  /* Height follows the same gutter the overlay uses, so the footer is never
+     cut off on a short or zoomed window. */
+  max-height: calc(100vh - (2 * var(--overlay-pad)));
+  max-height: calc(100dvh - (2 * var(--overlay-pad)));
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1615,7 +1632,7 @@ html[data-overlay] .auth { overflow: hidden; }
 @media (max-width: 640px) {
   :root { --topbar-h: 56px; }
   .view { padding: 0 calc(var(--space-scale, 1) * 12px) calc(var(--space-scale, 1) * 18px); }
-  .page-head { margin: 0 -12px calc(var(--space-scale, 1) * 12px); padding: 14px 12px 10px; }
+  .page-head { margin: 0 calc(-1 * var(--space-scale, 1) * 12px) calc(var(--space-scale, 1) * 12px); padding: 14px calc(var(--space-scale, 1) * 12px) 10px; }
   .view .table-wrap { max-height: calc(100vh - 290px); }
   .grid--kpi { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .kpi__value { font-size: calc(var(--type-scale, 1) * 20px); }
@@ -2176,7 +2193,7 @@ html[data-overlay] .auth { overflow: hidden; }
 
 /* ---------- collapsible sidebar ------------------------------------------- */
 /* Desktop rail: icons only, expands on hover, or stays open when pinned. */
-[data-sidebar="collapsed"] .app { grid-template-columns: 74px minmax(0, 1fr); }
+[data-sidebar="collapsed"] .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
 [data-sidebar="collapsed"] .main { grid-column: 2; }
 [data-sidebar="collapsed"] .sidebar { padding: calc(var(--space-scale, 1) * 14px) calc(var(--space-scale, 1) * 8px); align-items: stretch; }
 [data-sidebar="collapsed"] .brand { justify-content: center; padding: calc(var(--space-scale, 1) * 4px) 0 calc(var(--space-scale, 1) * 10px); }
@@ -2776,6 +2793,11 @@ svg { flex: none; }
   --topbar-h: 58px;
   --tabbar-h: 42px;
   --sidebar-w: 252px;
+  /* One knob for the page gutter: the view padding and the page-head negative
+     margin must stay identical, or the sticky header ends up a few pixels wider
+     than the page it belongs to. */
+  --view-pad: calc(var(--space-scale, 1) * 24px);
+  --overlay-pad: calc(var(--space-scale, 1) * 20px);
   --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -3063,7 +3085,9 @@ h1, h2, h3 { text-wrap: balance; }
 }
 .tab {
   height: 30px;
-  min-width: 0;
+  /* Readable labels beat a squeezed strip: below this the tab bar scrolls
+     instead of shrinking every title down to two characters. */
+  min-width: 118px;
   max-width: 220px;
   padding: 0 calc(var(--space-scale, 1) * 9px) 0 calc(var(--space-scale, 1) * 10px);
   border-radius: 8px;
@@ -3081,7 +3105,7 @@ h1, h2, h3 { text-wrap: balance; }
 .tab__close { width: 15px; height: 15px; border-radius: 4px; }
 
 /* ---------- view host & page header -------------------------------------- */
-.view { padding: 0 calc(var(--space-scale, 1) * 24px) calc(var(--space-scale, 1) * 30px); }
+.view { padding: 0 var(--view-pad) calc(var(--space-scale, 1) * 30px); }
 /* Wide screens: keep the reading measure sane without shrinking the till. */
 .view > div:not(.pos) {
   width: 100%;
@@ -3093,8 +3117,8 @@ h1, h2, h3 { text-wrap: balance; }
 .page-head {
   align-items: flex-end;
   gap: calc(var(--space-scale, 1) * 16px);
-  margin: 0 -24px calc(var(--space-scale, 1) * 20px);
-  padding: calc(var(--space-scale, 1) * 22px) calc(var(--space-scale, 1) * 24px) calc(var(--space-scale, 1) * 16px);
+  margin: 0 calc(-1 * var(--view-pad)) calc(var(--space-scale, 1) * 20px);
+  padding: calc(var(--space-scale, 1) * 22px) var(--view-pad) calc(var(--space-scale, 1) * 16px);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
@@ -3354,7 +3378,7 @@ h1, h2, h3 { text-wrap: balance; }
 .overlay {
   background: color-mix(in srgb, #080b13 52%, transparent);
   backdrop-filter: blur(5px);
-  padding: calc(var(--space-scale, 1) * 20px);
+  padding: var(--overlay-pad);
 }
 .modal {
   border-radius: 18px;
@@ -3629,8 +3653,9 @@ h1, h2, h3 { text-wrap: balance; }
 }
 
 @media (max-width: 900px) {
-  .view { padding: 0 calc(var(--space-scale, 1) * 16px) calc(var(--space-scale, 1) * 24px); }
-  .page-head { margin: 0 -16px calc(var(--space-scale, 1) * 16px); padding: 18px 16px 14px; }
+  :root { --view-pad: calc(var(--space-scale, 1) * 16px); }
+  .view { padding: 0 var(--view-pad) calc(var(--space-scale, 1) * 24px); }
+  .page-head { margin: 0 calc(-1 * var(--view-pad)) calc(var(--space-scale, 1) * 16px); padding: 18px var(--view-pad) 14px; }
   .view > div:not(.pos) { max-width: none; }
   /* An expanded sidebar must still leave room for tables on small tablets. */
   [data-sidebar="expanded"] { --sidebar-w: 196px; }
@@ -4328,7 +4353,7 @@ body,
   font-size: calc(var(--type-scale, 1) * 10.4px);
   color: #444;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1300px) {
   .bstudio__body { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -4421,3 +4446,67 @@ body,
 .pos-readonly__title { font-size: calc(var(--type-scale, 1) * 17px); }
 .cart__row--total .num { font-size: calc(var(--type-scale, 1) * 19px); }
 [data-density="compact"] .kpi__value { font-size: calc(var(--type-scale, 1) * 19px); }
+
+/* ==========================================================================
+   fit & centre: geometry that follows the shell, not the window
+   ========================================================================== */
+
+/* The collapsed rail is 74px wide. Keep that in the token (last in the file so
+   it wins over the breakpoint defaults) so panels that line up with the shell
+   stay centred on the content column. */
+[data-sidebar="collapsed"] { --sidebar-w: 74px; }
+
+/* Dialogs centre on the content column, not the window. With the sidebar
+   showing, the window centre sits half a sidebar left of the page centre,
+   which reads as "off-centre" on wide screens and vanishes on a phone. */
+@media (min-width: 821px) {
+  [data-shell="full"] .overlay:not(.drawer-overlay) {
+    padding-left: calc(var(--sidebar-w) + var(--overlay-pad));
+  }
+}
+
+/* Short or heavily zoomed windows: the palette scrolls instead of clipping. */
+.palette-overlay {
+  overflow: auto;
+  padding-bottom: var(--overlay-pad);
+}
+
+/* ---------- activity log: field-level before/after ------------------------ */
+/* An entry that recorded a change list shows "what changed" as a three-column
+   table, so a price edit reads as "$3.20 → $4.00" instead of prose. */
+.changelog {
+  display: flex;
+  flex-direction: column;
+  margin-top: calc(var(--space-scale, 1) * 6px);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.changelog__row {
+  display: grid;
+  grid-template-columns: minmax(88px, .85fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: calc(var(--space-scale, 1) * 10px);
+  padding: calc(var(--space-scale, 1) * 8px) calc(var(--space-scale, 1) * 11px);
+  border-top: 1px solid var(--hairline);
+  font-size: calc(var(--type-scale, 1) * 12.2px);
+  line-height: 1.45;
+}
+.changelog__row:first-child { border-top: 0; }
+.changelog__row--head {
+  background: var(--surface-2);
+  font-size: calc(var(--type-scale, 1) * 10.4px);
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.changelog__row > span { min-width: 0; overflow-wrap: anywhere; }
+.changelog__field { color: var(--text-2); font-weight: 570; }
+.changelog__before { color: var(--text-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-3) 55%, transparent); }
+.changelog__after { color: var(--text); font-weight: 600; }
+@media (max-width: 640px) {
+  .changelog__row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .changelog__field { grid-column: 1 / -1; color: var(--text-3); font-size: calc(var(--type-scale, 1) * 10.6px); }
+  .changelog__row--head .changelog__field { display: block; }
+  .changelog__row--head { display: none; }
+}

@@ -1004,6 +1004,117 @@ def test_activity_log_lists_workspace_actions(client, owner):
     assert "sale" in {area["key"] for area in facets.get_json()["areas"]}
 
 
+def test_product_update_records_the_before_and_after_values(client, owner):
+    """The audit entry must say what each field was, not just that it changed."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Masking Tape", price="3.20", cost="2.00", stock_qty=100)
+    category = client.post("/api/categories", json={"name": "Stationery"}, headers=headers).get_json()["item"]
+
+    updated = client.patch(
+        f"/api/products/{product['id']}",
+        json={"name": "Masking Tape 4.8x15m", "price": "4.00", "stock_qty": 90, "category_id": category["id"]},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.get_json()
+
+    feed = client.get("/api/activity", query_string={"entity": "product"}, headers=headers).get_json()
+    entry = next(item for item in feed["items"] if item["action"] == "product.updated")
+    changes = {change["field"]: change for change in entry["meta"]["changes"]}
+
+    assert changes["price_cents"]["before"] == "$3.20"
+    assert changes["price_cents"]["after"] == "$4.00"
+    assert changes["price_cents"]["before_raw"] == 320
+    assert changes["price_cents"]["after_raw"] == 400
+    assert changes["name"] == {
+        "field": "name", "label": "Name",
+        "before": "Masking Tape", "after": "Masking Tape 4.8x15m",
+        "before_raw": "Masking Tape", "after_raw": "Masking Tape 4.8x15m",
+    }
+    assert changes["stock_qty"]["before"] == "100"
+    assert changes["stock_qty"]["after"] == "90"
+    assert changes["category_id"]["before"] == "Uncategorised"
+    assert changes["category_id"]["after"] == "Stationery"
+    # Untouched fields never appear in the diff.
+    assert "cost_cents" not in changes
+    assert "barcode" not in changes
+    # The summary on the row itself carries the same "from → to" facts.
+    assert "Selling price $3.20 → $4.00" in entry["summary"]
+    assert "On hand 100 → 90" in entry["summary"]
+
+
+def test_stock_adjustment_records_price_changes(client, owner):
+    """Receiving stock can reprice a product; the log must show both values."""
+    headers = owner["headers"]
+    product = make_product(client, headers, price="120.00", cost="80.00", stock_qty=5)
+
+    moved = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 4, "reason": "receive", "note": "New shipment",
+              "buying_price": "85.00", "selling_price": "129.99"},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.get_json()
+
+    feed = client.get("/api/activity", query_string={"entity": "product"}, headers=headers).get_json()
+    entry = next(item for item in feed["items"] if item["action"] == "stock.adjusted")
+    changes = {change["field"]: change for change in entry["meta"]["changes"]}
+    assert changes["price_cents"]["before"] == "$120.00"
+    assert changes["price_cents"]["after"] == "$129.99"
+    assert changes["cost_cents"]["before"] == "$80.00"
+    assert changes["cost_cents"]["after"] == "$85.00"
+    assert changes["stock_qty"]["before"] == "5"
+    assert changes["stock_qty"]["after"] == "9"
+    assert entry["meta"]["delta"] == 4
+    assert "Selling price $120.00 → $129.99" in entry["summary"]
+
+
+def test_category_update_is_logged_with_changes(client, owner):
+    """Editing a category used to leave no audit trail at all."""
+    headers = owner["headers"]
+    category = client.post(
+        "/api/categories", json={"name": "Bakery", "color": "#f59e0b"}, headers=headers,
+    ).get_json()["item"]
+
+    response = client.patch(
+        f"/api/categories/{category['id']}",
+        json={"name": "Fresh Bakery", "color": "#ef4444"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.get_json()
+
+    feed = client.get("/api/activity", query_string={"entity": "category"}, headers=headers).get_json()
+    entry = next(item for item in feed["items"] if item["action"] == "category.updated")
+    changes = {change["field"]: change for change in entry["meta"]["changes"]}
+    assert changes["name"]["before"] == "Bakery"
+    assert changes["name"]["after"] == "Fresh Bakery"
+    assert changes["color"]["before"] == "#f59e0b"
+    assert changes["color"]["after"] == "#ef4444"
+    assert "Name Bakery → Fresh Bakery" in entry["summary"]
+    assert "Colour #f59e0b → #ef4444" in entry["summary"]
+
+
+def test_long_change_lists_are_trimmed_without_cutting_a_value():
+    from app.services import changelog
+
+    changes = [
+        {"field": f"f{i}", "label": f"Field {i}", "before": "a" * 20, "after": "b" * 20}
+        for i in range(30)
+    ]
+    summary = changelog.summarize(changes, prefix="Updated Drill")
+    assert summary.startswith("Updated Drill — Field 0 ")
+    assert summary.endswith(" more)")
+    assert len(summary) <= 240
+    # The cut lands between entries: every part shown is a complete pair.
+    body, _, tail = summary.partition(" (+")
+    entries = body.split(" — ", 1)[1].split(", ")
+    assert entries, "at least one change survives the trim"
+    for entry in entries:
+        left, arrow, right = entry.partition(" → ")
+        assert arrow and right == "b" * 20, entry
+        assert left.startswith("Field ") and left.endswith(" " + "a" * 20), entry
+    assert tail == f"{30 - len(entries)} more)"
+
+
 def test_category_sets_the_product_tile_and_products_can_override(client, owner):
     """Categories own the tile look; products inherit it unless they say otherwise."""
     headers = owner["headers"]

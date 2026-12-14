@@ -138,6 +138,8 @@ class TabManager {
       entry.button.tabIndex = active ? 0 : -1;
     }
     tab.instance?.onActivate?.();
+    // With enough tabs open the strip scrolls; keep the selected one in view.
+    tab.button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     if (this.onChange) this.onChange(tab);
     return tab;
   }

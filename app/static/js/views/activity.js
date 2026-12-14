@@ -38,6 +38,17 @@ function humanise(action = "") {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Activity";
 }
 
+/* Field-level before/after table for an entry that recorded a change list. */
+function renderChanges(changes) {
+  return h("div", { class: "changelog" },
+    h("div", { class: "changelog__row changelog__row--head" },
+      h("span", {}, "Field"), h("span", {}, "Before"), h("span", {}, "After")),
+    ...changes.map((change) => h("div", { class: "changelog__row" },
+      h("span", { class: "changelog__field" }, change.label || humanise(change.field)),
+      h("span", { class: "changelog__before" }, String(change.before ?? "—")),
+      h("span", { class: "changelog__after" }, String(change.after ?? "—")))));
+}
+
 export default async function activityView(ctx) {
   const el = h("div");
   const state = { page: 1, term: "", area: "", actor: "", entity: "", from: "", to: "" };
@@ -176,6 +187,9 @@ export default async function activityView(ctx) {
   }
 
   function openEntry(row) {
+    const meta = row.meta || {};
+    const changes = Array.isArray(meta.changes) ? meta.changes : [];
+    const otherMeta = Object.keys(meta).filter((key) => key !== "changes");
     const pairs = [
       ["When", dateTime(row.created_at)],
       ["Who", row.actor],
@@ -184,20 +198,25 @@ export default async function activityView(ctx) {
       ["Detail", row.summary || "—"],
       ["IP", row.ip || "—"],
     ];
-    const metaKeys = Object.keys(row.meta || {});
     drawer({
       title: humanise(row.action),
       subtitle: dateTime(row.created_at),
       body: h("div", { class: "col gap-4" },
         h("div", { class: "flex items-center gap-2" }, icon("clock"), badge(humanise(row.action), AREA_TONES[(row.action || "").split(".")[0]] || "")),
         kvList(pairs),
-        metaKeys.length
+        changes.length
+          ? h("div", {},
+            subtleLabel(`What changed · ${changes.length} field${changes.length === 1 ? "" : "s"}`),
+            renderChanges(changes))
+          : null,
+        otherMeta.length
           ? h("div", {},
             subtleLabel("Recorded values"),
-            kvList(metaKeys.map((key) => [humanise(key), typeof row.meta[key] === "object"
-              ? JSON.stringify(row.meta[key])
-              : String(row.meta[key])])))
-          : null),    });
+            kvList(otherMeta.map((key) => [humanise(key), typeof meta[key] === "object"
+              ? JSON.stringify(meta[key])
+              : String(meta[key])])))
+          : null),
+    });
   }
 
   loadFacets();

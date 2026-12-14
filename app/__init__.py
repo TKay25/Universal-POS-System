@@ -267,6 +267,10 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
         return response
 
     # ---- SPA shell -------------------------------------------------------- #
+    @app.context_processor
+    def _asset_stamp():
+        return {"asset_version": app.config.get("ASSET_VERSION", "")}
+
     @app.get("/")
     def index():
         return render_template("index.html")

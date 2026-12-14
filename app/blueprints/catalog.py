@@ -33,9 +33,118 @@ from app.security import (
     not_found,
     permission_required,
 )
-from app.utils import csv_response, paginate, parse_date, search_arg, to_cents, utcnow, validate
+from app.services import changelog
+from app.utils import csv_response, format_money, paginate, parse_date, search_arg, to_cents, utcnow, validate
 
 bp = Blueprint("catalog", __name__, url_prefix="/api")
+
+
+# --------------------------------------------------------------------------- #
+# Audit snapshots
+# --------------------------------------------------------------------------- #
+def _money_display(company):
+    currency = (company.settings or {}).get("currency") or {}
+    symbol = str(currency.get("symbol") or "")
+    decimals = int(currency.get("decimals") or 2)
+
+    def show(value) -> str:
+        return format_money(int(value or 0), symbol, decimals)
+
+    return show
+
+
+def _name_of(model, value, *, blank: str = "None") -> str:
+    """Resolve a foreign key to the name shown in the change list."""
+    if not value:
+        return blank
+    row = db.session.get(model, value)
+    return row.name if row is not None else f"#{value}"
+
+
+def _product_snapshot(product, company) -> dict:
+    """Every editable product field, labelled the way the product form reads."""
+    money = _money_display(company)
+    return {
+        "name": changelog.snapshot_field("Name", product.name or ""),
+        "sku": changelog.snapshot_field("SKU", product.sku or ""),
+        "barcode": changelog.snapshot_field("Barcode", product.barcode or ""),
+        "description": changelog.snapshot_field("Description", product.description or ""),
+        "category_id": changelog.snapshot_field(
+            "Category", product.category_id, _name_of(Category, product.category_id, blank="Uncategorised"),
+        ),
+        "department_id": changelog.snapshot_field(
+            "Department", product.department_id, _name_of(Department, product.department_id, blank="No department"),
+        ),
+        "tax_rate_id": changelog.snapshot_field(
+            "Tax rate", product.tax_rate_id, _name_of(TaxRate, product.tax_rate_id, blank="No tax"),
+        ),
+        "price_cents": changelog.snapshot_field("Selling price", int(product.price_cents or 0), money(product.price_cents)),
+        "cost_cents": changelog.snapshot_field("Buying price", int(product.cost_cents or 0), money(product.cost_cents)),
+        "unit": changelog.snapshot_field("Unit", product.unit or ""),
+        "track_stock": changelog.snapshot_field("Track stock", bool(product.track_stock)),
+        "stock_qty": changelog.snapshot_field("On hand", round(float(product.stock_qty or 0), 3)),
+        "low_stock_threshold": changelog.snapshot_field("Low stock at", int(product.low_stock_threshold or 0)),
+        "color": changelog.snapshot_field("Tile colour", product.color or ""),
+        "icon": changelog.snapshot_field("Tile icon", product.icon or ""),
+        "emoji": changelog.snapshot_field("Emoji", product.emoji or ""),
+        "image": changelog.snapshot_field("Image", product.image or ""),
+        "is_active": changelog.snapshot_field("Active", bool(product.is_active)),
+        "is_featured": changelog.snapshot_field("Featured on the till", bool(product.is_featured)),
+        "custom_fields": changelog.snapshot_field("Custom fields", product.custom_fields or {}),
+    }
+
+
+def _category_snapshot(category) -> dict:
+    return {
+        "name": changelog.snapshot_field("Name", category.name or ""),
+        "color": changelog.snapshot_field("Colour", category.color or ""),
+        "icon": changelog.snapshot_field("Icon", category.icon or ""),
+        "sort_order": changelog.snapshot_field("Sort order", int(category.sort_order or 0)),
+        "is_active": changelog.snapshot_field("Active", bool(category.is_active)),
+        "department_id": changelog.snapshot_field(
+            "Department", category.department_id, _name_of(Department, category.department_id, blank="No department"),
+        ),
+    }
+
+
+def _department_snapshot(department) -> dict:
+    return {
+        "name": changelog.snapshot_field("Name", department.name or ""),
+        "description": changelog.snapshot_field("Description", department.description or ""),
+        "color": changelog.snapshot_field("Colour", department.color or ""),
+        "icon": changelog.snapshot_field("Icon", department.icon or ""),
+        "sort_order": changelog.snapshot_field("Sort order", int(department.sort_order or 0)),
+        "is_active": changelog.snapshot_field("Active", bool(department.is_active)),
+    }
+
+
+def _customer_snapshot(customer, company) -> dict:
+    money = _money_display(company)
+    return {
+        "name": changelog.snapshot_field("Name", customer.name or ""),
+        "email": changelog.snapshot_field("Email", customer.email or ""),
+        "phone": changelog.snapshot_field("Phone", customer.phone or ""),
+        "address": changelog.snapshot_field("Address", customer.address or ""),
+        "tax_number": changelog.snapshot_field("Tax number", customer.tax_number or ""),
+        "notes": changelog.snapshot_field("Notes", customer.notes or ""),
+        "credit_limit_cents": changelog.snapshot_field(
+            "Credit limit", int(customer.credit_limit_cents or 0), money(customer.credit_limit_cents),
+        ),
+        "is_active": changelog.snapshot_field("Active", bool(customer.is_active)),
+        "custom_fields": changelog.snapshot_field("Custom fields", customer.custom_fields or {}),
+    }
+
+
+def _audit_changes(action: str, *, entity: str, entity_id, before: dict, after: dict,
+                   prefix: str, extra_meta: dict | None = None) -> list[dict]:
+    """Write one audit row whose summary and meta spell out every changed field."""
+    changes = changelog.diff(before, after)
+    meta = dict(extra_meta or {})
+    if changes:
+        meta["changes"] = changes
+    audit(action, entity=entity, entity_id=entity_id,
+          summary=changelog.summarize(changes, prefix=prefix), meta=meta, commit=True)
+    return changes
 
 
 def _custom_field_map(company, entity: str) -> dict[str, CustomField]:
@@ -120,6 +229,7 @@ def create_category():
 def update_category(category_id: int):
     company = current_company()
     category = get_scoped(Category, category_id, company.id)
+    before = _category_snapshot(category)
     old_icon, old_color = category.icon, category.color
     payload = validate(
         request.get_json(silent=True) or {},
@@ -147,6 +257,11 @@ def update_category(category_id: int):
             company_id=company.id, category_id=category.id, icon=old_icon, color=old_color,
         ).update({"icon": category.icon, "color": category.color}, synchronize_session=False)
         db.session.commit()
+    _audit_changes(
+        "category.updated", entity="category", entity_id=category.id,
+        before=before, after=_category_snapshot(category),
+        prefix=f"Updated category {category.name}",
+    )
     return jsonify({"item": category.to_dict()})
 
 
@@ -213,6 +328,7 @@ def create_department():
 def update_department(department_id: int):
     company = current_company()
     department = get_scoped(Department, department_id, company.id)
+    before = _department_snapshot(department)
     payload = validate(
         request.get_json(silent=True) or {},
         {
@@ -227,8 +343,11 @@ def update_department(department_id: int):
     for key, value in payload.items():
         setattr(department, key, value)
     db.session.commit()
-    audit("department.updated", entity="department", entity_id=department.id,
-          summary=f"Updated department {department.name}", commit=True)
+    _audit_changes(
+        "department.updated", entity="department", entity_id=department.id,
+        before=before, after=_department_snapshot(department),
+        prefix=f"Updated department {department.name}",
+    )
     return jsonify({"item": department.to_dict()})
 
 
@@ -489,6 +608,7 @@ def get_product(product_id: int):
 def update_product(product_id: int):
     company = current_company()
     product = get_scoped(Product, product_id, company.id)
+    before = _product_snapshot(product, company)
     payload = _product_payload(company, partial=True)
     _ensure_unique_codes(
         company,
@@ -530,8 +650,11 @@ def update_product(product_id: int):
             user=current_user(),
         )
     db.session.commit()
-    audit("product.updated", entity="product", entity_id=product.id,
-          summary=f"Updated {product.name}", commit=True)
+    _audit_changes(
+        "product.updated", entity="product", entity_id=product.id,
+        before=before, after=_product_snapshot(product, company),
+        prefix=f"Updated {product.name}",
+    )
     return jsonify({"item": product.to_dict()})
 
 
@@ -584,6 +707,7 @@ def adjust_stock(product_id: int):
     supplier = None
     if payload["supplier_id"]:
         supplier = get_scoped(Supplier, payload["supplier_id"], company.id)
+    before_snapshot = _product_snapshot(product, company)
 
     before = float(product.stock_qty or 0)
     if payload["mode"] == "set":
@@ -647,9 +771,12 @@ def adjust_stock(product_id: int):
             user=current_user(),
         )
     db.session.commit()
-    audit("stock.adjusted", entity="product", entity_id=product.id,
-          summary=f"{product.name}: {delta:+g} ({payload['reason']})",
-          meta={"delta": delta, "balance": product.stock_qty}, commit=True)
+    _audit_changes(
+        "stock.adjusted", entity="product", entity_id=product.id,
+        before=before_snapshot, after=_product_snapshot(product, company),
+        prefix=f"{product.name}: {delta:+g} ({payload['reason']})",
+        extra_meta={"delta": delta, "balance": product.stock_qty},
+    )
     movement_data = movement.to_dict()
     movement_data["funding"] = funding_entry.to_dict() if funding_entry is not None else None
     return jsonify({"item": product.to_dict(), "movement": movement_data})
@@ -923,6 +1050,7 @@ def inventory_import():
     user = current_user()
 
     summary = {"created": 0, "updated": 0, "stock_adjusted": 0, "errors": [], "total": len(rows)}
+    import_changes: list[dict] = []
     for index, row in enumerate(rows, start=2):
         sku = row.get("sku", "")
         barcode = row.get("barcode", "")
@@ -1004,6 +1132,7 @@ def inventory_import():
                 summary["stock_adjusted"] += 1
         else:
             summary["updated"] += 1
+            row_before = _product_snapshot(product, company)
             if name:
                 product.name = name
             if barcode:
@@ -1051,11 +1180,19 @@ def inventory_import():
                         )
                     )
                     summary["stock_adjusted"] += 1
+            for change in changelog.diff(row_before, _product_snapshot(product, company)):
+                import_changes.append({**change, "label": f"{product.name} · {change['label']}"})
 
     db.session.commit()
+    import_meta = {k: summary[k] for k in ("created", "updated", "stock_adjusted")}
+    if import_changes:
+        import_meta["changes"] = import_changes
     audit("inventory.imported", entity="inventory", entity_id="bulk",
-          summary=f"Bulk upload: {summary['created']} new, {summary['updated']} updated",
-          meta={k: summary[k] for k in ("created", "updated", "stock_adjusted")}, commit=True)
+          summary=changelog.summarize(
+              import_changes,
+              prefix=f"Bulk upload: {summary['created']} new, {summary['updated']} updated",
+          ),
+          meta=import_meta, commit=True)
     return jsonify(summary)
 
 
@@ -1082,6 +1219,7 @@ def inventory_count():
     variances = []
     errors = []
     applied = 0
+    count_changes: list[dict] = []
     for index, row in enumerate(rows, start=2):
         sku = row.get("sku", "")
         barcode = row.get("barcode", "")
@@ -1144,13 +1282,26 @@ def inventory_count():
                     note=(note or "Physical count")[:240],
                 )
             )
+            count_changes.append({
+                "field": "stock_qty",
+                "label": f"{product.name} · On hand",
+                "before": f"{system_qty:g}",
+                "after": f"{counted:g}",
+                "before_raw": system_qty,
+                "after_raw": counted,
+            })
             applied += 1
 
     if apply_changes:
         db.session.commit()
+        count_meta = {"variances": len(variances)}
+        if count_changes:
+            count_meta["changes"] = count_changes
         audit("inventory.count_applied", entity="inventory", entity_id="count",
-              summary=f"Stock count applied to {applied} products",
-              meta={"variances": len(variances)}, commit=True)
+              summary=changelog.summarize(
+                  count_changes, prefix=f"Stock count applied to {applied} products",
+              ),
+              meta=count_meta, commit=True)
 
     return jsonify(
         {
@@ -1271,6 +1422,7 @@ def get_customer(customer_id: int):
 def update_customer(customer_id: int):
     company = current_company()
     customer = get_scoped(Customer, customer_id, company.id)
+    before = _customer_snapshot(customer, company)
     payload = validate(
         request.get_json(silent=True) or {},
         {
@@ -1292,8 +1444,11 @@ def update_customer(customer_id: int):
     for key, value in payload.items():
         setattr(customer, key, value)
     db.session.commit()
-    audit("customer.updated", entity="customer", entity_id=customer.id,
-          summary=f"Updated customer {customer.name}", commit=True)
+    _audit_changes(
+        "customer.updated", entity="customer", entity_id=customer.id,
+        before=before, after=_customer_snapshot(customer, company),
+        prefix=f"Updated customer {customer.name}",
+    )
     return jsonify({"item": customer.to_dict()})
 
 

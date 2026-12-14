@@ -57,6 +57,29 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _asset_version() -> str:
+    """Stamp the shell's own asset URLs so a deploy reaches every browser.
+
+    Nothing fingerprints ``app.css`` / ``app.js``, so a browser that cached them
+    keeps rendering the previous UI until its cache expires — which is why one
+    browser can show a different layout from another. The stamp is the newest
+    stylesheet/script mtime, computed once at boot, and can be pinned with
+    ``POS_ASSET_VERSION``.
+    """
+    pinned = (os.environ.get("POS_ASSET_VERSION") or "").strip()
+    if pinned:
+        return pinned
+    root = BASE_DIR / "app" / "static"
+    newest = 0
+    try:
+        for path in root.rglob("*"):
+            if path.is_file() and path.suffix in {".css", ".js"}:
+                newest = max(newest, int(path.stat().st_mtime))
+    except OSError:
+        return "1"
+    return str(newest or 1)
+
+
 def _engine_options(url: str) -> dict:
     """Pool tuning. Remote URLs get a longer recycle so idle sockets are dropped."""
     options = {"pool_recycle": 280}
@@ -84,6 +107,11 @@ class Config:
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(SQLALCHEMY_DATABASE_URI)
+
+    # No fingerprinted filenames: keep the maximum age short so a release lands
+    # in every browser within minutes instead of after the default 12 hours.
+    SEND_FILE_MAX_AGE_DEFAULT = int(os.environ.get("POS_STATIC_MAX_AGE", "300"))
+    ASSET_VERSION = _asset_version()
 
     JSON_SORT_KEYS = False
     SESSION_COOKIE_HTTPONLY = True

@@ -540,6 +540,20 @@ export default async function posView(ctx) {
       left.insertBefore(alertBox("Open a cash drawer session before taking payments.", "warning"), gridWrap);
     }
     renderGrid();
+    // The pane changes width when the sidebar is pinned/unpinned or the window
+    // is resized; re-fit the columns so the catalog keeps filling the space.
+    if (typeof ResizeObserver === "function") {
+      let lastWidth = 0;
+      const observer = new ResizeObserver(() => {
+        const grid = gridWrap.querySelector("[data-grid]");
+        const width = gridWrap.clientWidth;
+        if (!grid || Math.abs(width - lastWidth) < 16) return;
+        lastWidth = width;
+        fitGrid(grid);
+      });
+      lastWidth = gridWrap.clientWidth;
+      observer.observe(gridWrap);
+    }
   }
 
   function filteredProducts() {
@@ -552,16 +566,34 @@ export default async function posView(ctx) {
     });
   }
 
+  function fitGrid(grid) {
+    const cfg = state.config.pos || {};
+    const cols = Number(cfg.grid_columns) || 4;
+    // Measure the pane's real gutter instead of assuming it: the padding scales
+    // with the density knob, so a fixed 32px drifts on tablet and desktop.
+    const wrap = grid.parentElement;
+    const wrapStyle = wrap ? getComputedStyle(wrap) : null;
+    const gutter = wrapStyle
+      ? parseFloat(wrapStyle.paddingLeft) + parseFloat(wrapStyle.paddingRight)
+      : 0;
+    const available = Math.max(0, (wrap?.clientWidth || 0) - (Number.isFinite(gutter) ? gutter : 0));
+    const base = cols >= 6 ? 156 : cols === 5 ? 172 : cols === 4 ? 188 : 208;
+    // Fit the configured number of columns when the pane can hold them, then
+    // let extra columns appear on a wide till. A tile never gets narrower than
+    // ~150px (where the name/price pair stops being readable) or wider than the
+    // comfortable base size, so a 5:4 or zoomed screen is filled edge to edge
+    // instead of leaving a third of the pane empty.
+    const fitted = Math.floor(available / cols);
+    const minWidth = Math.min(base, Math.max(150, fitted || base));
+    grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${minWidth}px, 1fr))`;
+    return available;
+  }
+
   function renderGrid() {
     const grid = left.querySelector("[data-grid]") || left.querySelector(".pos-grid");
     if (!grid) return;
     const cfg = state.config.pos || {};
-    const cols = Number(cfg.grid_columns) || 4;
-    const available = (grid.parentElement?.clientWidth || 0) - 32;
-    const base = cols >= 6 ? 156 : cols === 5 ? 172 : cols === 4 ? 188 : 208;
-    // Never stretch a handful of tiles across the whole pane on narrow screens.
-    const minWidth = available && available < 700 ? Math.min(base, 168) : base;
-    grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${minWidth}px, 1fr))`;
+    fitGrid(grid);
     clear(grid);
     const items = filteredProducts();
     if (!items.length) {
