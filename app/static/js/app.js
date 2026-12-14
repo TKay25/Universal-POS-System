@@ -197,15 +197,18 @@ let appStartTime = Date.now();
 /* ------------------------------------------------------------------------- */
 const MOBILE_QUERY = "(max-width: 820px)";
 const FULL_APP_KEY = "pos:full-app";
-const SIDEBAR_KEY = "pos:sidebar";
+/* v2: the old key only ever held the "expanded" default, so it cannot tell an
+   explicit choice from a fresh visit. */
+const SIDEBAR_KEY = "pos:sidebar:v2";
 
 function sidebarMode() {
   const saved = preferences().sidebar;
   if (saved === "expanded" || saved === "collapsed") return saved;
   try {
-    return window.localStorage.getItem(SIDEBAR_KEY) === "collapsed" ? "collapsed" : "expanded";
+    // First landing starts with the rail collapsed; expanding is remembered.
+    return window.localStorage.getItem(SIDEBAR_KEY) === "expanded" ? "expanded" : "collapsed";
   } catch {
-    return "expanded";
+    return "collapsed";
   }
 }
 
@@ -1133,6 +1136,13 @@ export function remountShell() {
 }
 
 window.addEventListener("pos:preferences-changed", () => {
+  // Keep the local cache in step with the account preference, and drop it
+  // when the preference is reset so the default (collapsed) applies again.
+  const pref = preferences().sidebar;
+  try {
+    if (pref === "expanded" || pref === "collapsed") window.localStorage.setItem(SIDEBAR_KEY, pref);
+    else window.localStorage.removeItem(SIDEBAR_KEY);
+  } catch { /* private mode: the session copy still applies */ }
   applySidebarMode(sidebarMode());
   const themeBtn = shellEl?.querySelector('.topbar [title^="Switch to"]');
   if (themeBtn) {

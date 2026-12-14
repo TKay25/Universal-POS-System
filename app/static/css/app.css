@@ -2193,7 +2193,7 @@ html[data-overlay] .auth { overflow: hidden; }
 
 /* ---------- collapsible sidebar ------------------------------------------- */
 /* Desktop rail: icons only, expands on hover, or stays open when pinned. */
-[data-sidebar="collapsed"] .app { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+[data-sidebar="collapsed"] .app { grid-template-columns: var(--sidebar-rail) minmax(0, 1fr); }
 [data-sidebar="collapsed"] .main { grid-column: 2; }
 [data-sidebar="collapsed"] .sidebar { padding: calc(var(--space-scale, 1) * 14px) calc(var(--space-scale, 1) * 8px); align-items: stretch; }
 [data-sidebar="collapsed"] .brand { justify-content: center; padding: calc(var(--space-scale, 1) * 4px) 0 calc(var(--space-scale, 1) * 10px); }
@@ -2209,9 +2209,9 @@ html[data-overlay] .auth { overflow: hidden; }
 [data-sidebar="collapsed"] .sidebar__footer { padding-top: calc(var(--space-scale, 1) * 6px); }
 
 @media (hover: hover) and (min-width: 1024px) {
-  [data-sidebar="collapsed"] .sidebar { position: absolute; top: 0; bottom: 0; left: 0; width: 74px; z-index: 46; }
+  [data-sidebar="collapsed"] .sidebar { position: absolute; top: 0; bottom: 0; left: 0; width: var(--sidebar-rail); z-index: 46; }
   [data-sidebar="collapsed"] .sidebar:hover {
-    width: var(--sidebar-w);
+    width: var(--sidebar-hover-w);
     padding: calc(var(--space-scale, 1) * 14px) calc(var(--space-scale, 1) * 12px);
     background: var(--surface);
     box-shadow: var(--shadow-lg);
@@ -2793,6 +2793,10 @@ svg { flex: none; }
   --topbar-h: 58px;
   --tabbar-h: 42px;
   --sidebar-w: 252px;
+  /* The collapsed icon rail and the width it expands to on hover. Kept apart
+     from --sidebar-w so collapsing never shrinks the hover-expanded panel. */
+  --sidebar-rail: 74px;
+  --sidebar-hover-w: 252px;
   /* One knob for the page gutter: the view padding and the page-head negative
      margin must stay identical, or the sticky header ends up a few pixels wider
      than the page it belongs to. */
@@ -4451,17 +4455,16 @@ body,
    fit & centre: geometry that follows the shell, not the window
    ========================================================================== */
 
-/* The collapsed rail is 74px wide. Keep that in the token (last in the file so
-   it wins over the breakpoint defaults) so panels that line up with the shell
-   stay centred on the content column. */
-[data-sidebar="collapsed"] { --sidebar-w: 74px; }
-
 /* Dialogs centre on the content column, not the window. With the sidebar
    showing, the window centre sits half a sidebar left of the page centre,
    which reads as "off-centre" on wide screens and vanishes on a phone. */
 @media (min-width: 821px) {
   [data-shell="full"] .overlay:not(.drawer-overlay) {
     padding-left: calc(var(--sidebar-w) + var(--overlay-pad));
+  }
+  /* Collapsed rail: the shell reserves --sidebar-rail, not --sidebar-w. */
+  [data-shell="full"][data-sidebar="collapsed"] .overlay:not(.drawer-overlay) {
+    padding-left: calc(var(--sidebar-rail) + var(--overlay-pad));
   }
 }
 
