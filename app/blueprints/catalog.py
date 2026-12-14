@@ -371,6 +371,52 @@ def delete_department(department_id: int):
 # --------------------------------------------------------------------------- #
 # Products
 # --------------------------------------------------------------------------- #
+def _catalog_summary(company, query) -> dict:
+    """Workspace-wide stock totals for the filtered catalogue.
+
+    Computed over every matching product rather than the page in hand, so a
+    catalogue larger than one page still shows the real stock-at-cost and
+    retail value. "Stock at cost" uses the FIFO layer value (falling back to
+    quantity x buying price), the same definition as the Stock value column
+    and the inventory reports.
+    """
+    rows = query.with_entities(
+        Product.id,
+        Product.track_stock,
+        Product.stock_qty,
+        Product.cost_cents,
+        Product.price_cents,
+        Product.low_stock_threshold,
+    ).all()
+    from app.services import fifo
+
+    values = fifo.value_map(company.id)
+    tracked = stock_cost = retail = low = out = 0
+    for product_id, track, qty, cost, price, threshold in rows:
+        if not track:
+            continue
+        tracked += 1
+        qty = float(qty or 0)
+        cost_value = values.get(product_id)
+        if cost_value is None:
+            cost_value = int(round(qty * int(cost or 0)))
+        stock_cost += cost_value
+        retail += int(round(max(0.0, qty) * int(price or 0)))
+        if qty <= int(threshold or 0):
+            low += 1
+        if qty <= 0:
+            out += 1
+    return {
+        "products": len(rows),
+        "tracked": tracked,
+        "stock_cost_cents": stock_cost,
+        "retail_cents": retail,
+        "margin_cents": retail - stock_cost,
+        "low_stock": low,
+        "out_of_stock": out,
+    }
+
+
 @bp.get("/products")
 @login_required
 @company_required
@@ -401,6 +447,7 @@ def list_products():
     if request.args.get("active") != "all":
         query = query.filter(Product.is_active.is_(True))
 
+    summary = _catalog_summary(company, query)
     items, meta = paginate(query.order_by(Product.name), default_per_page=50)
     from app.services import fifo
 
@@ -418,6 +465,7 @@ def list_products():
         {
             "items": payload,
             "meta": meta,
+            "summary": summary,
             "custom_fields": [f.to_dict() for f in _custom_field_map(company, "product").values()],
         }
     )
@@ -617,24 +665,37 @@ def update_product(product_id: int):
         exclude_id=product.id,
     )
     manual_stock = "stock_qty" in payload
+    new_qty = payload.pop("stock_qty") if manual_stock else None
+    old_qty = float(product.stock_qty or 0)
+    delta = round(float(new_qty) - old_qty, 3) if manual_stock else 0.0
     movement = None
-    if manual_stock:
-        new_qty = payload.pop("stock_qty")
-        delta = float(new_qty) - float(product.stock_qty or 0)
-        if delta:
-            product.stock_qty = round(float(new_qty), 3)
-            movement = StockMovement(
-                company_id=company.id,
-                product_id=product.id,
-                user_id=current_user().id,
-                qty_delta=delta,
-                balance_after=product.stock_qty,
-                reason="correction",
-                reference="edit form",
-            )
-            db.session.add(movement)
     for key, value in payload.items():
         setattr(product, key, value)
+    if delta:
+        if product.track_stock:
+            from app.services import fifo
+
+            # Pin what is on hand into cost layers before changing the balance:
+            # a product with no layers yet gets its opening layer at the old
+            # quantity, then the delta becomes its own layer (or is consumed
+            # oldest-first when stock is written down).
+            fifo.ensure_layers(product)
+            if delta > 0:
+                fifo.receive(product, delta, int(product.cost_cents or 0),
+                             source="correction", reference="edit form")
+            else:
+                fifo.consume(product, abs(delta))
+        product.stock_qty = round(float(new_qty), 3)
+        movement = StockMovement(
+            company_id=company.id,
+            product_id=product.id,
+            user_id=current_user().id,
+            qty_delta=delta,
+            balance_after=product.stock_qty,
+            reason="correction",
+            reference="edit form",
+        )
+        db.session.add(movement)
     if movement is not None and movement.qty_delta > 0 and product.track_stock:
         funding = _funding_payload()
         from app.services import funding as funding_service

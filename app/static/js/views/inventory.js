@@ -17,6 +17,7 @@ export default async function inventoryView(ctx) {
   const el = h("div");
   const state = {
     tab: "levels", products: [], movements: [], suppliers: [], meta: null, movementMeta: null, funding: null,
+    summary: null,
     categories: [], departments: [], taxes: [], customFields: [], metaLoaded: false,
     loaded: false, search: "", from: "", to: "",
   };
@@ -242,12 +243,29 @@ export default async function inventoryView(ctx) {
     return ok;
   }
 
+  /* The API caps a page at 200 rows, so walk every page: the stock totals and
+     the levels table both need the whole catalogue, not just the first page. */
+  async function loadCatalogProducts() {
+    const first = await get("/products", { per_page: 200, active: "1", page: 1 });
+    let items = first.items || [];
+    const pages = Math.min(first.meta?.pages || 1, 25);
+    if (pages > 1) {
+      const more = await Promise.all(
+        Array.from({ length: pages - 1 }, (_, index) =>
+          get("/products", { per_page: 200, active: "1", page: index + 2 })),
+      );
+      for (const data of more) items = items.concat(data.items || []);
+    }
+    return { ...first, items };
+  }
+
   async function loadProducts() {
     const [data] = await Promise.all([
-      get("/products", { per_page: 200, active: "1" }),
+      loadCatalogProducts(),
       ensureMeta(),
     ]);
     state.products = data.items;
+    state.summary = data.summary || null;
     state.customFields = data.custom_fields || [];
     state.loaded = true;
     await loadFunding();
@@ -395,11 +413,20 @@ export default async function inventoryView(ctx) {
   function renderKpis() {
     clear(kpiHost);
     const tracked = state.products.filter((product) => product.track_stock);
-    const stockValue = tracked.reduce((sum, product) => sum + Math.round((product.stock_qty || 0) * (product.cost_cents || 0)), 0);
-    const retailValue = tracked.reduce((sum, product) => sum + Math.round((product.stock_qty || 0) * (product.price_cents || 0)), 0);
-    const low = tracked.filter((product) => product.is_low_stock).length;
-    const out = tracked.filter((product) => product.stock_qty <= 0).length;
-    kpiHost.appendChild(statCard({ compact: true, label: "Stock at cost", value: money(stockValue), icon: "cash", foot: `${tracked.length} tracked products` }));
+    // Totals come from the API so they cover the whole catalogue, not just the
+    // products loaded into this view. Fall back to the loaded rows offline.
+    const summary = state.summary;
+    const stockValue = summary
+      ? summary.stock_cost_cents
+      : tracked.reduce((sum, product) => sum
+        + (product.stock_value_cents ?? Math.round((product.stock_qty || 0) * (product.cost_cents || 0))), 0);
+    const retailValue = summary
+      ? summary.retail_cents
+      : tracked.reduce((sum, product) => sum + Math.round((product.stock_qty || 0) * (product.price_cents || 0)), 0);
+    const low = summary ? summary.low_stock : tracked.filter((product) => product.is_low_stock).length;
+    const out = summary ? summary.out_of_stock : tracked.filter((product) => product.stock_qty <= 0).length;
+    const trackedCount = summary ? summary.tracked : tracked.length;
+    kpiHost.appendChild(statCard({ compact: true, label: "Stock at cost", value: money(stockValue), icon: "cash", foot: `${trackedCount} tracked products` }));
     kpiHost.appendChild(statCard({ compact: true, label: "Retail value", value: money(retailValue), icon: "trend", foot: `Potential margin ${money(retailValue - stockValue)}`, tone: "success" }));
     kpiHost.appendChild(statCard({ compact: true, label: "Low stock", value: String(low), icon: "warn", foot: low ? "Reorder soon" : "All healthy", tone: low ? "warning" : "success" }));
     kpiHost.appendChild(statCard({ compact: true, label: "Out of stock", value: String(out), icon: "x", foot: out ? "Not sellable" : "All available", tone: out ? "danger" : "" }));

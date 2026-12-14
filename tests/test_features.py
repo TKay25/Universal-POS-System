@@ -721,6 +721,103 @@ def test_bulk_import_and_count_reject_negative_quantities(client, owner):
     assert client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]["stock_qty"] == 4
 
 
+def test_catalog_summary_covers_every_product_not_just_one_page(client, owner, app):
+    """Stock KPIs must not be skewed by the 200-row page cap."""
+    headers = owner["headers"]
+    with app.app_context():
+        from app.extensions import db
+        from app.models import Product
+
+        company_id = owner["company"]["id"]
+        db.session.add(Product(
+            company_id=company_id, name="AAA Vault", sku="VAULT-1", barcode="400000001",
+            price_cents=5000, cost_cents=3000, stock_qty=10, low_stock_threshold=2, track_stock=True,
+        ))
+        for index in range(210):
+            db.session.add(Product(
+                company_id=company_id, name=f"Filler {index:03d}", sku=f"F-{index:03d}",
+                barcode=f"41{index:07d}", price_cents=200, cost_cents=100, stock_qty=1,
+                low_stock_threshold=0, track_stock=True,
+            ))
+        db.session.commit()
+
+    payload = client.get("/api/products", query_string={"per_page": 50, "active": 1}, headers=headers).get_json()
+    assert payload["meta"]["total"] == 211
+    assert len(payload["items"]) == 50  # the page is still limited...
+
+    summary = payload["summary"]  # ...but the totals describe the whole catalogue
+    assert summary["products"] == 211
+    assert summary["tracked"] == 211
+    assert summary["stock_cost_cents"] == 10 * 3000 + 210 * 100 == 51000
+    assert summary["retail_cents"] == 10 * 5000 + 210 * 200 == 92000
+    assert summary["margin_cents"] == 41000
+    assert summary["low_stock"] == 0
+    assert summary["out_of_stock"] == 0
+
+
+def test_stock_at_cost_uses_fifo_value_not_latest_buying_price(client, owner):
+    """Receiving cheaper stock must raise the shelf value, never lower it."""
+    headers = owner["headers"]
+    product = make_product(client, headers, price="5.00", cost="3.00", stock_qty=1)
+
+    first = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert first["stock_cost_cents"] == 300
+    assert first["retail_cents"] == 500
+
+    received = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 5, "reason": "adjustment", "buying_price": "2.00"},
+        headers=headers,
+    )
+    assert received.status_code == 200, received.get_json()
+    item = received.get_json()["item"]
+    assert item["stock_qty"] == 6
+    assert item["cost_cents"] == 200  # latest buying price is now the cheaper one
+    detail = client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]
+    assert detail["stock_value_cents"] == 1 * 300 + 5 * 200
+
+    summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert summary["stock_cost_cents"] == 1300
+    assert summary["retail_cents"] == 6 * 500
+
+
+def test_manual_stock_edit_keeps_fifo_layers_in_step(client, owner, app):
+    """Editing On hand in the product form must not leave stock value stale."""
+    headers = owner["headers"]
+    product = make_product(client, headers, price="5.00", cost="2.00", stock_qty=2)
+
+    raised = client.patch(f"/api/products/{product['id']}", json={"stock_qty": 6}, headers=headers)
+    assert raised.status_code == 200, raised.get_json()
+    detail = client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]
+    assert detail["stock_value_cents"] == 6 * 200
+
+    lowered = client.patch(f"/api/products/{product['id']}", json={"stock_qty": 1}, headers=headers)
+    assert lowered.status_code == 200, lowered.get_json()
+    detail = client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]
+    assert detail["stock_value_cents"] == 200
+
+    summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert summary["stock_cost_cents"] == 200
+
+    # A legacy product with stock but no layers gets them when the form edits it.
+    with app.app_context():
+        from app.extensions import db
+        from app.models import Product
+
+        legacy = Product(
+            company_id=owner["company"]["id"], name="Legacy Line", sku="LEG-1", barcode="400000999",
+            price_cents=500, cost_cents=300, stock_qty=3, track_stock=True,
+        )
+        db.session.add(legacy)
+        db.session.commit()
+        legacy_id = legacy.id
+
+    edited = client.patch(f"/api/products/{legacy_id}", json={"stock_qty": 5}, headers=headers)
+    assert edited.status_code == 200, edited.get_json()
+    detail = client.get(f"/api/products/{legacy_id}", headers=headers).get_json()["item"]
+    assert detail["stock_value_cents"] == 5 * 300
+
+
 def test_insights_returns_management_snapshot(client, owner):
     headers = owner["headers"]
     product = make_product(client, headers)
