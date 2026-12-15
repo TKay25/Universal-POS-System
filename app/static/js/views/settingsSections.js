@@ -510,6 +510,8 @@ SECTION_RENDERERS.sales = async (host) => {
   const prefix = textInput({ value: cfg.prefix || "REC-" });
   const nextNumber = textInput({ type: "number", value: String(cfg.next_number || 1) });
   const padding = textInput({ type: "number", value: String(cfg.number_padding ?? 5) });
+  const markup = textInput({ type: "number", value: String(cfg.markup_percent ?? 30), step: "0.1", min: "0" });
+  markup.classList.add("num");
   const allowZero = switchControl({ checked: Boolean(cfg.allow_zero_price), label: "Allow zero-value sales" });
   const showOut = switchControl({ checked: cfg.show_out_of_stock !== false, label: "Show out-of-stock products on the till" });
 
@@ -536,6 +538,33 @@ SECTION_RENDERERS.sales = async (host) => {
           number_padding: Number(padding.value) || 0,
         },
       }, "Numbering updated."))))));
+
+  const markupExample = h("div", { class: "tiny dim" });
+  const updateMarkupExample = () => {
+    const percent = Number(markup.value);
+    if (!Number.isFinite(percent) || percent < 0) {
+      markupExample.textContent = "Enter a markup of 0 or more.";
+      return;
+    }
+    const sample = money(Math.round(1000 * (1 + percent / 100)));
+    markupExample.textContent = `A ${money(1000)} buying price would prefill the selling price at ${sample}.`;
+  };
+  markup.addEventListener("input", updateMarkupExample);
+  updateMarkupExample();
+
+  host.appendChild(card("Pricing", "Suggested selling price when adding a product",
+    h("div", { class: "col gap-4" },
+      formGrid([
+        field({
+          label: "Markup on buying price (%)",
+          control: markup,
+          hint: "New products prefill Selling price = Buying price × (1 + markup). Type your own price any time to override it.",
+        }),
+      ]),
+      markupExample,
+      h("div", { class: "flex justify-end" }, saveButton("Save markup", () => saveSettings({
+        sales: { markup_percent: Number(markup.value) || 0 },
+      }, "Markup updated."))))));
 
   host.appendChild(card("Selling rules", "Small switches with a big impact on the till",
     h("div", { class: "col" },

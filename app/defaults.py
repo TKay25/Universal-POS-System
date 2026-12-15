@@ -94,6 +94,8 @@ DEFAULT_SETTINGS: dict = {
         "default_payment_method_id": None,
         "allow_zero_price": False,
         "show_out_of_stock": True,
+        # New-product form prefills Selling price = Buying price x (1 + this/100).
+        "markup_percent": 30,
     },
     "receipts": {
         "paper_width": "80mm",

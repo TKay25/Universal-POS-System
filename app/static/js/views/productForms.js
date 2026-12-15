@@ -4,7 +4,7 @@ import { h, clear, debounce } from "../core/dom.js";
 import { icon, productIcon, PRODUCT_ICON_NAMES } from "../core/icons.js";
 import { money, qty as fmtQty } from "../core/fmt.js";
 import { get, post, patch, del } from "../core/http.js";
-import { currency, moduleOn } from "../core/store.js";
+import { currency, moduleOn, setting } from "../core/store.js";
 import { requireBranchAction } from "../core/branch.js";
 import { announceCatalogChange } from "../core/events.js";
 import { button, iconButton, field, textInput, textarea, select, switchControl, modal, confirmDialog,
@@ -119,6 +119,30 @@ export function openProductForm({
   });
   const price = moneyInput({ value: product ? (product.price_cents / 100).toFixed(2) : "" });
   const cost = moneyInput({ value: product ? (product.cost_cents / 100).toFixed(2) : "" });
+
+  /* Adding a product: typing the buying price suggests a selling price at the
+     workspace markup (Settings → Sales & numbering). A price typed by hand is
+     never overwritten. */
+  if (!isEdit) {
+    const savedMarkup = Number(setting("sales", "markup_percent", 30));
+    const markup = Number.isFinite(savedMarkup) && savedMarkup >= 0 ? savedMarkup : 30;
+    let autoPrice = "";
+    const applyMarkup = () => {
+      const buying = cost.value.trim() === "" ? NaN : Number(cost.value);
+      if (!Number.isFinite(buying) || buying < 0) {
+        if (autoPrice && price.value === autoPrice) price.value = "";
+        autoPrice = "";
+        return;
+      }
+      if (price.value && price.value !== autoPrice) return;
+      autoPrice = (Math.round(buying * (1 + markup / 100) * 100) / 100).toFixed(2);
+      price.value = autoPrice;
+    };
+    cost.addEventListener("input", applyMarkup);
+    price.addEventListener("input", () => {
+      if (price.value !== autoPrice) autoPrice = "";
+    });
+  }
   const unit = textInput({ value: product?.unit || "unit", placeholder: "unit / kg / hour" });
   const stock = textInput({ type: "number", value: product ? String(product.stock_qty) : "0", step: "0.001", min: "0" });
   const threshold = textInput({ type: "number", value: String(product?.low_stock_threshold ?? 5), min: "0" });

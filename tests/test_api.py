@@ -319,6 +319,28 @@ def test_settings_merge_and_validate_colours(client, owner):
     assert bad.status_code == 422
 
 
+def test_markup_setting_defaults_to_30_percent_and_is_editable(client, owner):
+    headers = owner["headers"]
+    settings = client.get("/api/company/settings", headers=headers).get_json()["settings"]
+    assert settings["sales"]["markup_percent"] == 30
+
+    updated = client.patch(
+        "/api/company/settings",
+        json={"sales": {"markup_percent": 42.5}},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.get_json()
+    assert updated.get_json()["settings"]["sales"]["markup_percent"] == 42.5
+
+    rejected = client.patch(
+        "/api/company/settings",
+        json={"sales": {"markup_percent": 5000}},
+        headers=headers,
+    )
+    assert rejected.status_code == 422
+    assert client.get("/api/company/settings", headers=headers).get_json()["settings"]["sales"]["markup_percent"] == 42.5
+
+
 def test_module_config_is_schema_validated(client, owner):
     headers = owner["headers"]
     ok = client.patch(

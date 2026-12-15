@@ -56,7 +56,7 @@ SETTINGS_SPEC: dict[str, dict[str, str]] = {
     "sales": {
         "prefix": "str", "next_number": "int:1,99999999", "number_padding": "int:0,10",
         "default_tax_rate_id": "nullable_int", "default_payment_method_id": "nullable_int",
-        "allow_zero_price": "bool", "show_out_of_stock": "bool",
+        "allow_zero_price": "bool", "show_out_of_stock": "bool", "markup_percent": "float:0,1000",
     },
     "receipts": {"paper_width": "enum:58mm,80mm,A4", "header_note": "long", "terms": "long", "thank_you": "long"},
     "dashboard": {"widgets": "widgets"},
@@ -88,6 +88,14 @@ def _coerce_setting(path: str, raw, spec: str):
             raise bad_request(f"{path} must be a whole number.", {path: "Invalid number."})
         if value < low or value > high:
             raise bad_request(f"{path} must be between {low} and {high}.", {path: "Out of range."})
+    elif spec.startswith("float:"):
+        low, high = (float(part) for part in spec.split(":", 1)[1].split(","))
+        try:
+            value = round(float(raw), 2)
+        except (TypeError, ValueError):
+            raise bad_request(f"{path} must be a number.", {path: "Invalid number."})
+        if value < low or value > high:
+            raise bad_request(f"{path} must be between {low:g} and {high:g}.", {path: "Out of range."})
     elif spec == "nullable_int":
         if raw in (None, ""):
             value = None
