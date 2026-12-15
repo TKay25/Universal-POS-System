@@ -172,6 +172,17 @@ def overview(company, start: datetime, end: datetime, location_id: int | None = 
         category_mix = _category_mix(company_id, start, end, statuses, branch_clause)
         hourly = _hourly_mix(company, company_id, start, end, statuses, branch_clause)
 
+    low_stock_count = int(
+        _scalar(
+            select(func.count(Product.id)).where(
+                Product.company_id == company_id,
+                Product.is_active.is_(True),
+                Product.track_stock.is_(True),
+                Product.stock_qty <= Product.low_stock_threshold,
+            )
+        )
+    )
+
     recent = []
     low_stock = []
     if include_lists:
@@ -269,6 +280,7 @@ def overview(company, start: datetime, end: datetime, location_id: int | None = 
         "team": team,
         "recent_sales": [s.to_dict() for s in recent],
         "low_stock": [p.to_dict() for p in low_stock],
+        "low_stock_count": low_stock_count,
     }
 
 
@@ -532,7 +544,7 @@ def mobile_snapshot(company, start: datetime, end: datetime, location_id: int | 
         "discount_cents": int(totals[4] or 0),
         "refunded_cents": int(totals[5] or 0),
         "profit_cents": sales_cents - cost_cents,
-        "average_ticket_cents": int(sales_cents / transactions) if transactions else 0,
+        "average_ticket_cents": int(round(sales_cents / transactions)) if transactions else 0,
     }
 
     series_rows = db.session.execute(
@@ -1062,11 +1074,17 @@ def report_cashiers(company, start, end, location_id=None, user_id=None):
 
 
 def _inventory_rows(company):
-    """Tracked products with their stock value at cost and retail price."""
+    """Tracked products with their stock value at cost and retail price.
+
+    Untracked products are excluded: their ``stock_qty`` is not a real shelf
+    count, and including them made the stock valuation disagree with the
+    inventory page's Stock at cost card.
+    """
     from app.services import fifo
 
     products = (
         Product.query.filter_by(company_id=company.id, is_active=True)
+        .filter(Product.track_stock.is_(True))
         .order_by(Product.name)
         .all()
     )

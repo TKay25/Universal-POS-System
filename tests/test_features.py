@@ -818,6 +818,77 @@ def test_manual_stock_edit_keeps_fifo_layers_in_step(client, owner, app):
     assert detail["stock_value_cents"] == 5 * 300
 
 
+def test_desktop_and_mobile_stock_figures_agree(client, owner, app):
+    """The same workspace must show the same stock figures on every screen."""
+    headers = owner["headers"]
+    make_product(client, headers, name="Tracked Widget", sku="TRK-1", barcode="500000001",
+                 price="5.00", cost="3.00", stock_qty=2)
+    # Untracked products keep a stock_qty that is not a real shelf count.
+    make_product(client, headers, name="Service Fee", sku="SVC-1", barcode="500000002",
+                 price="20.00", cost="10.00", stock_qty=5, track_stock=False)
+    with app.app_context():
+        from app.extensions import db
+        from app.models import Product
+
+        for index in range(25):
+            db.session.add(Product(
+                company_id=owner["company"]["id"], name=f"Low {index:02d}", sku=f"LOW-{index:02d}",
+                price_cents=500, cost_cents=300, stock_qty=1, low_stock_threshold=5, track_stock=True,
+            ))
+        db.session.commit()
+
+    summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    mobile = client.get("/api/reports/mobile", headers=headers).get_json()
+    dashboard = client.get("/api/reports/dashboard", headers=headers).get_json()
+    inventory = client.get("/api/reports/inventory", headers=headers).get_json()
+
+    # Stock value: tracked products only, FIFO valued, identical on every screen.
+    # 25 low-stock fillers (1 x $3) + the tracked widget (2 x $3) = $81.00.
+    assert summary["tracked"] == mobile["stock_value"]["products"] == len(inventory["rows"]) == 26
+    assert summary["stock_cost_cents"] == mobile["stock_value"]["cost_cents"] == 8100
+    assert summary["retail_cents"] == mobile["stock_value"]["retail_cents"] == 13500
+    assert inventory["summary"]["cost_cents"] == 8100
+
+    # Low stock: the dashboard list is capped for payload size, the count is not.
+    assert len(dashboard["low_stock"]) == 20
+    assert dashboard["low_stock_count"] == 26
+    assert summary["low_stock"] == mobile["stock"]["alerts"] == 26
+
+
+def test_mobile_and_desktop_average_ticket_round_the_same(client, owner):
+    headers = owner["headers"]
+    first = make_product(client, headers, name="Odd One", sku="ODD-1", barcode="500000011",
+                         price="5.01", cost="2.00", stock_qty=5)
+    second = make_product(client, headers, name="Odd Two", sku="ODD-2", barcode="500000012",
+                          price="5.02", cost="2.00", stock_qty=5)
+    method = bootstrap(client)["payment_methods"][0]
+    assert checkout(client, headers, first["id"], method["id"], 501).status_code == 201
+    assert checkout(client, headers, second["id"], method["id"], 502).status_code == 201
+
+    dashboard = client.get("/api/reports/dashboard", headers=headers).get_json()
+    mobile = client.get("/api/reports/mobile", headers=headers).get_json()
+    # 1003 / 2 = 501.5 -> both round to 502 instead of truncating to 501.
+    assert dashboard["cards"]["average_ticket_cents"] == 502
+    assert mobile["cards"]["average_ticket_cents"] == 502
+
+
+def test_insights_slow_mover_value_uses_fifo_cost(client, owner):
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Slow Mover", sku="SLOW-1", barcode="500000021",
+                           price="5.00", cost="3.00", stock_qty=1)
+    # Add 4 more at a cheaper price: FIFO value is 1x300 + 4x100.
+    received = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 4, "reason": "adjustment", "buying_price": "1.00"},
+        headers=headers,
+    )
+    assert received.status_code == 200, received.get_json()
+
+    insights = client.get("/api/reports/insights", headers=headers).get_json()
+    slow = next(row for row in insights["slow_movers"] if row["id"] == product["id"])
+    assert slow["stock_value_cents"] == 1 * 300 + 4 * 100
+
+
 def test_insights_returns_management_snapshot(client, owner):
     headers = owner["headers"]
     product = make_product(client, headers)

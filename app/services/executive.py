@@ -305,10 +305,11 @@ def _advice(company, day, yesterday, week, previous_week, month, year, dashboard
         )
 
     low = (dashboard.get("low_stock") or [])
+    low_count = int(dashboard.get("low_stock_count", len(low)))
     if low:
         names = ", ".join(item.get("name", "") for item in low[:3] if item.get("name"))
         tips.append(
-            f"{len(low)} product{'s' if len(low) != 1 else ''} need restocking"
+            f"{low_count} product{'s' if low_count != 1 else ''} need restocking"
             + (f" ({names})." if names else ".") + " Reorder before the next busy day."
         )
 

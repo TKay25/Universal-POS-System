@@ -158,12 +158,18 @@ def management_insights(company, args, *, location_id: int | None = None) -> dic
         .limit(6)
         .all()
     )
+    from app.services import fifo
+
+    slow_values = fifo.value_map(company.id, [product.id for product in slow_products])
     slow_movers = [
         {
             "id": product.id,
             "name": product.name,
             "stock_qty": round(product.stock_qty or 0, 2),
-            "stock_value_cents": int(round((product.stock_qty or 0) * (product.cost_cents or 0))),
+            "stock_value_cents": slow_values.get(
+                product.id,
+                int(round((product.stock_qty or 0) * (product.cost_cents or 0))),
+            ),
         }
         for product in slow_products
     ]

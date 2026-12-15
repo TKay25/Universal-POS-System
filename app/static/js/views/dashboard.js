@@ -155,10 +155,12 @@ export default async function dashboardView(ctx) {
       }));
     }
     if (widgets.has("low_stock")) {
+      // The list is capped for payload size; the count covers every product.
+      const lowStockCount = Number(today.low_stock_count ?? (today.low_stock || []).length);
       kpis.push(statCard({
-        label: "Low stock", value: number((today.low_stock || []).length), icon: "layers",
-        foot: (today.low_stock || []).length ? "Needs attention" : "Everything stocked",
-        tone: (today.low_stock || []).length ? "warning" : "success",
+        label: "Low stock", value: number(lowStockCount), icon: "layers",
+        foot: lowStockCount ? "Needs attention" : "Everything stocked",
+        tone: lowStockCount ? "warning" : "success",
         onClick: moduleOn("inventory") ? () => ctx.navigate("/inventory") : null,
       }));
     }
