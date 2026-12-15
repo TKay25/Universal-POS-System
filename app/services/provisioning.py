@@ -98,6 +98,10 @@ def provision_company(
         )
 
     db.session.flush()
+    from app.services import accounting as accounting_service
+
+    accounting_service.sync_company_books(company)
+    db.session.flush()
     company.owner_role = roles.get("Administrator") or roles.get("Owner")  # transient helper for callers
     return company
 

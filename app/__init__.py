@@ -97,6 +97,7 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
 
     db.init_app(app)
 
+    from app.blueprints.accounting import bp as accounting_bp
     from app.blueprints.auth import bp as auth_bp
     from app.blueprints.activity import bp as activity_bp
     from app.blueprints.barcodes import bp as barcodes_bp
@@ -111,7 +112,7 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
 
     for blueprint in (
         auth_bp, activity_bp, company_bp, catalog_bp, barcodes_bp, sales_bp, laybys_bp, reports_bp,
-        developer_bp, report_delivery_bp, workspaces_bp
+        accounting_bp, developer_bp, report_delivery_bp, workspaces_bp
     ):
         app.register_blueprint(blueprint)
 
@@ -345,6 +346,7 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
                         app.logger.warning("Reset negative stock on %s product(s) to zero.", repaired)
                     # Give pre-existing stock its first FIFO cost layer.
                     from app.models import Company
+                    from app.services import accounting as accounting_service
                     from app.services import fifo
 
                     for company in Company.query.all():
@@ -352,6 +354,12 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
                             fifo.backfill_company(company.id)
                         except Exception as error:  # pragma: no cover - data issues
                             app.logger.warning("FIFO backfill failed for company %s: %s", company.id, error)
+                            db.session.rollback()
+                        try:
+                            accounting_service.sync_company_books(company)
+                            db.session.commit()
+                        except Exception as error:  # pragma: no cover - data issues
+                            app.logger.warning("Accounting setup failed for company %s: %s", company.id, error)
                             db.session.rollback()
                 return
             except OperationalError as error:  # pragma: no cover - network/db startup

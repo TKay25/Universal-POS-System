@@ -32,6 +32,7 @@ import customersView from "./views/customers.js";
 import departmentsView from "./views/departments.js";
 import laybysView from "./views/laybys.js";
 import reportsView from "./views/reports.js";
+import accountingView from "./views/accounting.js";
 import shiftsView from "./views/shifts.js";
 import settingsView from "./views/settings.js";
 import developerView from "./views/developer.js";
@@ -50,6 +51,7 @@ const views = {
   departments: departmentsView,
   laybys: laybysView,
   reports: reportsView,
+  accounting: accountingView,
   activity: activityView,
   shifts: shiftsView,
   settings: settingsView,
@@ -137,6 +139,15 @@ const routes = [
     icon: "chart",
     module: "reports",
     perm: "reports.view",
+  },
+  {
+    match: /^\/accounting\/?$/,
+    tab: "accounting",
+    view: "accounting",
+    title: () => "Accounting",
+    icon: "coins",
+    module: "accounting",
+    perm: "accounting.view",
   },
   {
     match: /^\/shifts\/?$/,
@@ -478,6 +489,7 @@ function navModel() {
   }
 
   const ops = [];
+  if (moduleOn("accounting") && hasPerm("accounting.view")) ops.push({ label: "Accounting", path: "/accounting", icon: "coins" });
   if (moduleOn("reports") && hasPerm("reports.view")) ops.push({ label: "Reports", path: "/reports", icon: "chart" });
   if (moduleOn("shifts") && hasPerm("shifts.manage")) ops.push({ label: "Cash drawer", path: "/shifts", icon: "clock" });
   if (moduleOn("audit_log") && hasPerm("audit.view")) ops.push({ label: "Activity log", path: "/activity", icon: "list" });

@@ -1489,3 +1489,505 @@ class WorkspaceRecord(TimestampMixin, Base):
 
 def retention_cutoff(days: int):
     return utcnow() - timedelta(days=max(1, days))
+
+
+# --------------------------------------------------------------------------- #
+# Accounting (double-entry ledger)
+# --------------------------------------------------------------------------- #
+DEBIT_NORMAL_TYPES = {"asset", "expense"}
+ACCOUNT_TYPES = ("asset", "liability", "equity", "income", "expense")
+
+
+def _day(value):
+    return value.isoformat() if value else None
+
+
+class Account(TimestampMixin, Base):
+    __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("company_id", "code", name="uq_account_company_code"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    code = db.Column(db.String(20), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    type = db.Column(db.String(20), nullable=False)  # asset|liability|equity|income|expense
+    system_key = db.Column(db.String(40), default="", nullable=False, index=True)
+    description = db.Column(db.String(240), default="")
+    is_cash = db.Column(db.Boolean, default=False, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+    @property
+    def normal_side(self) -> str:
+        return "debit" if self.type in DEBIT_NORMAL_TYPES else "credit"
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "code": self.code,
+            "name": self.name,
+            "type": self.type,
+            "system_key": self.system_key or "",
+            "is_system": bool(self.system_key),
+            "is_cash": bool(self.is_cash),
+            "is_active": bool(self.is_active),
+            "normal_side": self.normal_side,
+            "description": self.description or "",
+        }
+
+
+class JournalEntry(TimestampMixin, Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (UniqueConstraint("company_id", "source_type", "source_id", name="uq_journal_source"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    number = db.Column(db.String(30), nullable=False, index=True)
+    entry_date = db.Column(db.Date, nullable=False, index=True)
+    memo = db.Column(db.String(240), default="", nullable=False)
+    source_type = db.Column(db.String(30), default="manual", nullable=False, index=True)
+    source_id = db.Column(db.Integer, index=True)
+    reference = db.Column(db.String(80), default="", nullable=False)
+    status = db.Column(db.String(20), default="posted", nullable=False)
+    reversal_of_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    created_by = db.relationship("User")
+    lines = db.relationship("JournalLine", back_populates="entry", cascade="all, delete-orphan", order_by="JournalLine.id")
+
+    @property
+    def total_debit_cents(self) -> int:
+        return sum(int(line.debit_cents or 0) for line in self.lines)
+
+    @property
+    def reversed(self) -> bool:
+        return db.session.query(JournalEntry.id).filter_by(
+            company_id=self.company_id, reversal_of_id=self.id
+        ).first() is not None
+
+    def to_dict(self, *, detail: bool = False) -> dict:
+        payload = {
+            "id": self.id,
+            "number": self.number,
+            "date": _day(self.entry_date),
+            "memo": self.memo or "",
+            "source_type": self.source_type,
+            "source_id": self.source_id,
+            "reference": self.reference or "",
+            "status": self.status,
+            "reversed": bool(self.reversed),
+            "total_cents": self.total_debit_cents,
+            "created_at": iso(self.created_at),
+        }
+        if detail:
+            payload["lines"] = [line.to_dict() for line in self.lines]
+            payload["created_by"] = self.created_by.full_name if self.created_by else ""
+        return payload
+
+
+class JournalLine(Base):
+    __tablename__ = "journal_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False, index=True)
+    debit_cents = db.Column(db.Integer, default=0, nullable=False)
+    credit_cents = db.Column(db.Integer, default=0, nullable=False)
+    memo = db.Column(db.String(200), default="", nullable=False)
+    reconciliation_id = db.Column(db.Integer, db.ForeignKey("bank_reconciliations.id", ondelete="SET NULL"))
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+
+    entry = db.relationship("JournalEntry", back_populates="lines")
+    account = db.relationship("Account")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "account_id": self.account_id,
+            "code": self.account.code if self.account else "",
+            "account": self.account.name if self.account else "",
+            "type": self.account.type if self.account else "",
+            "debit_cents": self.debit_cents or 0,
+            "credit_cents": self.credit_cents or 0,
+            "memo": self.memo or "",
+        }
+
+
+class Expense(TimestampMixin, Base):
+    __tablename__ = "expenses"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    number = db.Column(db.String(30), nullable=False)
+    expense_date = db.Column(db.Date, nullable=False, index=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    payment_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="SET NULL"))
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="SET NULL"))
+    amount_cents = db.Column(db.Integer, default=0, nullable=False)
+    tax_cents = db.Column(db.Integer, default=0, nullable=False)
+    paid = db.Column(db.Boolean, default=True, nullable=False)
+    reference = db.Column(db.String(80), default="")
+    note = db.Column(db.String(240), default="")
+    status = db.Column(db.String(20), default="posted", nullable=False)
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    account = db.relationship("Account", foreign_keys=[account_id])
+    payment_account = db.relationship("Account", foreign_keys=[payment_account_id])
+    supplier = db.relationship("Supplier")
+    created_by = db.relationship("User")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "number": self.number,
+            "date": _day(self.expense_date),
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "account_code": self.account.code if self.account else "",
+            "payment_account_id": self.payment_account_id,
+            "payment_account": self.payment_account.name if self.payment_account else "",
+            "supplier_id": self.supplier_id,
+            "supplier": self.supplier.name if self.supplier else "",
+            "amount_cents": self.amount_cents or 0,
+            "tax_cents": self.tax_cents or 0,
+            "net_cents": (self.amount_cents or 0) - (self.tax_cents or 0),
+            "paid": bool(self.paid),
+            "reference": self.reference or "",
+            "note": self.note or "",
+            "status": self.status,
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }
+
+
+class SupplierBill(TimestampMixin, Base):
+    __tablename__ = "supplier_bills"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="SET NULL"))
+    number = db.Column(db.String(30), nullable=False)
+    bill_number = db.Column(db.String(80), default="")
+    bill_date = db.Column(db.Date, nullable=False, index=True)
+    due_date = db.Column(db.Date)
+    subtotal_cents = db.Column(db.Integer, default=0, nullable=False)
+    tax_cents = db.Column(db.Integer, default=0, nullable=False)
+    total_cents = db.Column(db.Integer, default=0, nullable=False)
+    paid_cents = db.Column(db.Integer, default=0, nullable=False)
+    status = db.Column(db.String(20), default="open", nullable=False)  # open|partial|paid|void
+    note = db.Column(db.String(240), default="")
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    supplier = db.relationship("Supplier")
+    created_by = db.relationship("User")
+    lines = db.relationship("SupplierBillLine", back_populates="bill", cascade="all, delete-orphan", order_by="SupplierBillLine.id")
+
+    @property
+    def balance_cents(self) -> int:
+        return max(0, (self.total_cents or 0) - (self.paid_cents or 0))
+
+    def to_dict(self, *, detail: bool = False) -> dict:
+        payload = {
+            "id": self.id,
+            "number": self.number,
+            "bill_number": self.bill_number or "",
+            "supplier_id": self.supplier_id,
+            "supplier": self.supplier.name if self.supplier else "",
+            "date": _day(self.bill_date),
+            "due_date": _day(self.due_date),
+            "subtotal_cents": self.subtotal_cents or 0,
+            "tax_cents": self.tax_cents or 0,
+            "total_cents": self.total_cents or 0,
+            "paid_cents": self.paid_cents or 0,
+            "balance_cents": self.balance_cents,
+            "status": self.status,
+            "note": self.note or "",
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }
+        if detail:
+            payload["lines"] = [line.to_dict() for line in self.lines]
+        return payload
+
+
+class SupplierBillLine(Base):
+    __tablename__ = "supplier_bill_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    bill_id = db.Column(db.Integer, db.ForeignKey("supplier_bills.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    description = db.Column(db.String(160), default="")
+    amount_cents = db.Column(db.Integer, default=0, nullable=False)
+
+    bill = db.relationship("SupplierBill", back_populates="lines")
+    account = db.relationship("Account")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "account_code": self.account.code if self.account else "",
+            "description": self.description or "",
+            "amount_cents": self.amount_cents or 0,
+        }
+
+
+class SupplierPayment(TimestampMixin, Base):
+    __tablename__ = "supplier_payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="SET NULL"))
+    bill_id = db.Column(db.Integer, db.ForeignKey("supplier_bills.id", ondelete="SET NULL"))
+    payment_date = db.Column(db.Date, nullable=False, index=True)
+    amount_cents = db.Column(db.Integer, default=0, nullable=False)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    reference = db.Column(db.String(80), default="")
+    note = db.Column(db.String(240), default="")
+    status = db.Column(db.String(20), default="posted", nullable=False)
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    supplier = db.relationship("Supplier")
+    bill = db.relationship("SupplierBill")
+    account = db.relationship("Account")
+    created_by = db.relationship("User")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "supplier_id": self.supplier_id,
+            "supplier": self.supplier.name if self.supplier else "",
+            "bill_id": self.bill_id,
+            "bill_number": self.bill.number if self.bill else "",
+            "date": _day(self.payment_date),
+            "amount_cents": self.amount_cents or 0,
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "reference": self.reference or "",
+            "note": self.note or "",
+            "status": self.status,
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }
+
+
+class CustomerInvoice(TimestampMixin, Base):
+    __tablename__ = "customer_invoices"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id", ondelete="SET NULL"))
+    number = db.Column(db.String(30), nullable=False)
+    invoice_date = db.Column(db.Date, nullable=False, index=True)
+    due_date = db.Column(db.Date)
+    subtotal_cents = db.Column(db.Integer, default=0, nullable=False)
+    tax_cents = db.Column(db.Integer, default=0, nullable=False)
+    total_cents = db.Column(db.Integer, default=0, nullable=False)
+    paid_cents = db.Column(db.Integer, default=0, nullable=False)
+    status = db.Column(db.String(20), default="open", nullable=False)  # open|partial|paid|void
+    note = db.Column(db.String(240), default="")
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    customer = db.relationship("Customer")
+    created_by = db.relationship("User")
+    lines = db.relationship("CustomerInvoiceLine", back_populates="invoice", cascade="all, delete-orphan", order_by="CustomerInvoiceLine.id")
+
+    @property
+    def balance_cents(self) -> int:
+        return max(0, (self.total_cents or 0) - (self.paid_cents or 0))
+
+    def to_dict(self, *, detail: bool = False) -> dict:
+        payload = {
+            "id": self.id,
+            "number": self.number,
+            "customer_id": self.customer_id,
+            "customer": self.customer.name if self.customer else "",
+            "date": _day(self.invoice_date),
+            "due_date": _day(self.due_date),
+            "subtotal_cents": self.subtotal_cents or 0,
+            "tax_cents": self.tax_cents or 0,
+            "total_cents": self.total_cents or 0,
+            "paid_cents": self.paid_cents or 0,
+            "balance_cents": self.balance_cents,
+            "status": self.status,
+            "note": self.note or "",
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }
+        if detail:
+            payload["lines"] = [line.to_dict() for line in self.lines]
+        return payload
+
+
+class CustomerInvoiceLine(Base):
+    __tablename__ = "customer_invoice_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("customer_invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    description = db.Column(db.String(160), default="")
+    amount_cents = db.Column(db.Integer, default=0, nullable=False)
+
+    invoice = db.relationship("CustomerInvoice", back_populates="lines")
+    account = db.relationship("Account")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "account_code": self.account.code if self.account else "",
+            "description": self.description or "",
+            "amount_cents": self.amount_cents or 0,
+        }
+
+
+class CustomerPayment(TimestampMixin, Base):
+    __tablename__ = "customer_payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id", ondelete="SET NULL"))
+    invoice_id = db.Column(db.Integer, db.ForeignKey("customer_invoices.id", ondelete="SET NULL"))
+    payment_date = db.Column(db.Date, nullable=False, index=True)
+    amount_cents = db.Column(db.Integer, default=0, nullable=False)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    reference = db.Column(db.String(80), default="")
+    note = db.Column(db.String(240), default="")
+    status = db.Column(db.String(20), default="posted", nullable=False)
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    customer = db.relationship("Customer")
+    invoice = db.relationship("CustomerInvoice")
+    account = db.relationship("Account")
+    created_by = db.relationship("User")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "customer_id": self.customer_id,
+            "customer": self.customer.name if self.customer else "",
+            "invoice_id": self.invoice_id,
+            "invoice_number": self.invoice.number if self.invoice else "",
+            "date": _day(self.payment_date),
+            "amount_cents": self.amount_cents or 0,
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "reference": self.reference or "",
+            "note": self.note or "",
+            "status": self.status,
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }
+
+
+class BankReconciliation(TimestampMixin, Base):
+    __tablename__ = "bank_reconciliations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    statement_date = db.Column(db.Date, nullable=False)
+    statement_balance_cents = db.Column(db.Integer, default=0, nullable=False)
+    status = db.Column(db.String(20), default="in_progress", nullable=False)  # in_progress|completed
+    completed_at = db.Column(db.DateTime)
+    note = db.Column(db.String(240), default="")
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    account = db.relationship("Account")
+    created_by = db.relationship("User")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "account_id": self.account_id,
+            "account": self.account.name if self.account else "",
+            "statement_date": _day(self.statement_date),
+            "statement_balance_cents": self.statement_balance_cents or 0,
+            "status": self.status,
+            "completed_at": iso(self.completed_at),
+            "note": self.note or "",
+            "created_at": iso(self.created_at),
+        }
+
+
+class FixedAsset(TimestampMixin, Base):
+    __tablename__ = "fixed_assets"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company = db.relationship("Company")
+    name = db.Column(db.String(120), nullable=False)
+    category = db.Column(db.String(60), default="")
+    purchase_date = db.Column(db.Date, nullable=False, index=True)
+    cost_cents = db.Column(db.Integer, default=0, nullable=False)
+    salvage_cents = db.Column(db.Integer, default=0, nullable=False)
+    useful_life_months = db.Column(db.Integer, default=60, nullable=False)
+    asset_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    accumulated_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    expense_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="RESTRICT"), nullable=False)
+    payment_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="SET NULL"))
+    accumulated_cents = db.Column(db.Integer, default=0, nullable=False)
+    last_depreciated_on = db.Column(db.Date)
+    status = db.Column(db.String(20), default="active", nullable=False)  # active|disposed
+    disposed_on = db.Column(db.Date)
+    disposal_proceeds_cents = db.Column(db.Integer, default=0, nullable=False)
+    note = db.Column(db.String(240), default="")
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id", ondelete="SET NULL"))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    asset_account = db.relationship("Account", foreign_keys=[asset_account_id])
+    accumulated_account = db.relationship("Account", foreign_keys=[accumulated_account_id])
+    expense_account = db.relationship("Account", foreign_keys=[expense_account_id])
+    payment_account = db.relationship("Account", foreign_keys=[payment_account_id])
+    created_by = db.relationship("User")
+
+    @property
+    def book_value_cents(self) -> int:
+        return max(0, (self.cost_cents or 0) - (self.accumulated_cents or 0))
+
+    @property
+    def monthly_depreciation_cents(self) -> int:
+        life = max(1, int(self.useful_life_months or 1))
+        return int(round(max(0, (self.cost_cents or 0) - (self.salvage_cents or 0)) / life))
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "category": self.category or "",
+            "purchase_date": _day(self.purchase_date),
+            "cost_cents": self.cost_cents or 0,
+            "salvage_cents": self.salvage_cents or 0,
+            "useful_life_months": self.useful_life_months,
+            "monthly_depreciation_cents": self.monthly_depreciation_cents,
+            "accumulated_cents": self.accumulated_cents or 0,
+            "book_value_cents": self.book_value_cents,
+            "last_depreciated_on": _day(self.last_depreciated_on),
+            "status": self.status,
+            "disposed_on": _day(self.disposed_on),
+            "disposal_proceeds_cents": self.disposal_proceeds_cents or 0,
+            "asset_account_id": self.asset_account_id,
+            "asset_account": self.asset_account.name if self.asset_account else "",
+            "accumulated_account_id": self.accumulated_account_id,
+            "expense_account_id": self.expense_account_id,
+            "expense_account": self.expense_account.name if self.expense_account else "",
+            "payment_account_id": self.payment_account_id,
+            "payment_account": self.payment_account.name if self.payment_account else "",
+            "note": self.note or "",
+            "journal_entry_id": self.journal_entry_id,
+            "created_at": iso(self.created_at),
+        }

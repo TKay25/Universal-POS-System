@@ -21,7 +21,7 @@ from app.models import (
     StockMovement,
 )
 from app.security import bad_request
-from app.services import fifo
+from app.services import accounting, fifo
 from app.services.pricing import price_cart
 from app.utils import to_cents, utcnow
 
@@ -359,6 +359,8 @@ def complete_sale(company, user, payload: dict) -> Sale:
         if shift is not None:
             shift.sales_cents = (shift.sales_cents or 0) + sale.total_cents
 
+    db.session.flush()
+    accounting.post_sale(company, user, sale)
     db.session.commit()
     return sale
 
@@ -394,9 +396,24 @@ def void_sale(company, user, sale: Sale, reason: str = "") -> Sale:
             sale.customer.loyalty_points = max(
                 0, (sale.customer.loyalty_points or 0) - sale.loyalty_points_earned
             )
+        credit_paid = sum(
+            value for payment, value in accounting.sale_applied_payments(sale)
+            if payment.method_type == "credit"
+        )
+        if credit_paid:
+            refunded_credit = sum(
+                int(row.amount_cents or 0) if row.method == "store_credit"
+                else accounting.refund_buckets(sale, int(row.amount_cents or 0)).get("customer_store_credit", 0)
+                for row in sale.refunds
+            )
+            credit_back = max(0, credit_paid - refunded_credit)
+            if credit_back:
+                sale.customer.credit_balance_cents = (sale.customer.credit_balance_cents or 0) + credit_back
     sale.status = "voided"
     if reason:
         sale.note = (sale.note + f"\nVoid reason: {reason}").strip()
+    db.session.flush()
+    accounting.post_sale_void(company, user, sale)
     db.session.commit()
     return sale
 
@@ -499,12 +516,18 @@ def refund_sale(company, user, sale: Sale, payload: dict) -> Refund:
 
     if method == "store_credit" and sale.customer is not None:
         sale.customer.credit_balance_cents = (sale.customer.credit_balance_cents or 0) + amount_cents
+    elif method == "original" and sale.customer is not None:
+        credit_back = accounting.refund_buckets(sale, amount_cents).get("customer_store_credit", 0)
+        if credit_back:
+            sale.customer.credit_balance_cents = (sale.customer.credit_balance_cents or 0) + credit_back
 
     if sale.shift_id:
         shift = db.session.get(Shift, sale.shift_id)
         if shift is not None:
             shift.refunds_cents = (shift.refunds_cents or 0) + amount_cents
 
+    db.session.flush()
+    accounting.post_refund(company, user, refund)
     db.session.commit()
     return refund
 

@@ -621,6 +621,14 @@ def create_product():
             movement=movement,
             user=current_user(),
         )
+        from app.services import accounting
+
+        accounting.post_stock_movement(
+            company, current_user(), product=product, movement=movement,
+            delta=float(product.stock_qty),
+            value_cents=int(round(float(product.stock_qty) * int(product.cost_cents or 0))),
+            funding_source=funding["source"],
+        )
     db.session.commit()
     audit("product.created", entity="product", entity_id=product.id,
           summary=f"Added {product.name}", commit=True)
@@ -669,6 +677,8 @@ def update_product(product_id: int):
     old_qty = float(product.stock_qty or 0)
     delta = round(float(new_qty) - old_qty, 3) if manual_stock else 0.0
     movement = None
+    consumed_cost = 0
+    funding = None
     for key, value in payload.items():
         setattr(product, key, value)
     if delta:
@@ -684,7 +694,7 @@ def update_product(product_id: int):
                 fifo.receive(product, delta, int(product.cost_cents or 0),
                              source="correction", reference="edit form")
             else:
-                fifo.consume(product, abs(delta))
+                consumed_cost = fifo.consume(product, abs(delta))
         product.stock_qty = round(float(new_qty), 3)
         movement = StockMovement(
             company_id=company.id,
@@ -709,6 +719,19 @@ def update_product(product_id: int):
             note=funding["note"] or "Stock added from the product form",
             movement=movement,
             user=current_user(),
+        )
+    if movement is not None:
+        from app.services import accounting
+
+        if delta > 0:
+            stock_value = int(round(delta * int(product.cost_cents or 0)))
+        elif product.track_stock:
+            stock_value = int(consumed_cost or 0)
+        else:
+            stock_value = int(round(abs(delta) * int(product.cost_cents or 0)))
+        accounting.post_stock_movement(
+            company, current_user(), product=product, movement=movement, delta=delta,
+            value_cents=stock_value, funding_source=(funding or {}).get("source"),
         )
     db.session.commit()
     _audit_changes(
@@ -788,6 +811,7 @@ def adjust_stock(product_id: int):
             {"buying_price": "Buying price is required when adding stock."},
         )
 
+    consumed_cost = 0
     if product.track_stock:
         from app.services import fifo
 
@@ -797,7 +821,7 @@ def adjust_stock(product_id: int):
                 source=payload["reason"], reference=payload["reference"],
             )
         elif delta < 0:
-            fifo.consume(product, abs(delta))
+            consumed_cost = fifo.consume(product, abs(delta))
 
     product.stock_qty = round(after, 3)
     if payload.get("buying_price") is not None:
@@ -831,6 +855,19 @@ def adjust_stock(product_id: int):
             movement=movement,
             user=current_user(),
         )
+    from app.services import accounting
+
+    if delta > 0:
+        stock_unit_cost = int(buying_price) if buying_price is not None else int(product.cost_cents or 0)
+        stock_value = int(round(delta * stock_unit_cost))
+    elif product.track_stock:
+        stock_value = int(consumed_cost or 0)
+    else:
+        stock_value = int(round(abs(delta) * int(product.cost_cents or 0)))
+    accounting.post_stock_movement(
+        company, current_user(), product=product, movement=movement, delta=delta,
+        value_cents=stock_value, funding_source=funding["source"], supplier=supplier,
+    )
     db.session.commit()
     _audit_changes(
         "stock.adjusted", entity="product", entity_id=product.id,
@@ -1553,6 +1590,9 @@ def adjust_customer_balance(customer_id: int):
         if (customer.credit_balance_cents or 0) + delta < 0:
             raise bad_request("That would take the store credit below zero.", {"amount": "Too much."})
         customer.credit_balance_cents = (customer.credit_balance_cents or 0) + delta
+        from app.services import accounting
+
+        accounting.post_store_credit_adjust(company, current_user(), customer, delta, payload["note"])
         summary = f"Store credit {delta / 100:+.2f} for {customer.name}"
     else:
         delta = int(round(payload["amount"]))

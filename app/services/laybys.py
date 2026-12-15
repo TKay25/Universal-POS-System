@@ -18,6 +18,7 @@ from app.models import (
     StockMovement,
 )
 from app.security import ApiError, bad_request
+from app.services import accounting
 from app.services.checkout import next_sale_number
 from app.services.pricing import price_cart
 from app.services.timezones import local_today, zone_for
@@ -179,17 +180,18 @@ def create_layby(company, user, payload: dict) -> Layby:
                 )
             )
 
-    layby.payments.append(
-        LaybyPayment(
-            method_id=method.id if method else None,
-            method_name=method.name if method else "Cash",
-            method_type=method.type if method else "cash",
-            amount_cents=deposit_cents,
-            reference=(payload.get("reference") or "").strip()[:120],
-            user_id=user.id,
-            created_at=utcnow(),
-        )
+    deposit = LaybyPayment(
+        method_id=method.id if method else None,
+        method_name=method.name if method else "Cash",
+        method_type=method.type if method else "cash",
+        amount_cents=deposit_cents,
+        reference=(payload.get("reference") or "").strip()[:120],
+        user_id=user.id,
+        created_at=utcnow(),
     )
+    layby.payments.append(deposit)
+    db.session.flush()
+    accounting.post_layby_payment(company, user, layby, deposit)
     db.session.commit()
     return layby
 
@@ -224,18 +226,19 @@ def add_payment(company, user, layby: Layby, payload: dict) -> Layby:
     if method is not None and method.requires_reference and not (payload.get("reference") or "").strip():
         raise bad_request(f"{method.name} needs a reference.", {"reference": "Reference required."})
 
-    layby.payments.append(
-        LaybyPayment(
-            method_id=method.id if method else None,
-            method_name=method.name if method else "Cash",
-            method_type=method.type if method else "cash",
-            amount_cents=amount,
-            reference=(payload.get("reference") or "").strip()[:120],
-            user_id=user.id,
-            created_at=utcnow(),
-        )
+    payment = LaybyPayment(
+        method_id=method.id if method else None,
+        method_name=method.name if method else "Cash",
+        method_type=method.type if method else "cash",
+        amount_cents=amount,
+        reference=(payload.get("reference") or "").strip()[:120],
+        user_id=user.id,
+        created_at=utcnow(),
     )
+    layby.payments.append(payment)
     layby.paid_cents = (layby.paid_cents or 0) + amount
+    db.session.flush()
+    accounting.post_layby_payment(company, user, layby, payment)
     db.session.commit()
 
     if layby.balance_cents <= 0:
@@ -335,6 +338,8 @@ def complete_layby(company, user, layby: Layby) -> Sale:
     layby.status = "completed"
     layby.completed_at = utcnow()
     layby.sale_id = sale.id
+    db.session.flush()
+    accounting.post_sale(company, user, sale)
     db.session.commit()
     return sale
 
@@ -381,6 +386,8 @@ def cancel_layby(company, user, layby: Layby, payload: dict) -> dict:
     layby.forfeited_cents = forfeited
     if layby.customer is not None and refund_due:
         layby.customer.credit_balance_cents = (layby.customer.credit_balance_cents or 0) + refund_due
+    db.session.flush()
+    accounting.post_layby_cancel(company, user, layby, refund_due_cents=refund_due, forfeited_cents=forfeited)
     db.session.commit()
     return {
         "layby": layby,

@@ -16,6 +16,8 @@ PERMISSIONS: list[dict] = [
     {"key": "discounts.manage", "label": "Manage discounts & promotions", "group": "Selling"},
     {"key": "reports.view", "label": "View reports", "group": "Reports"},
     {"key": "reports.export", "label": "Export report data", "group": "Reports"},
+    {"key": "accounting.view", "label": "View the books and financial statements", "group": "Accounting"},
+    {"key": "accounting.manage", "label": "Post journals, expenses, bills, invoices and assets", "group": "Accounting"},
     {"key": "shifts.manage", "label": "Open and close shifts", "group": "Operations"},
     {"key": "settings.manage", "label": "Manage company settings", "group": "Administration"},
     {"key": "users.manage", "label": "Manage users & roles", "group": "Administration"},
@@ -38,8 +40,8 @@ DEFAULT_ROLES: list[dict] = [
         "permissions": [
             "pos.sell", "pos.override", "sales.view_all", "sales.refund", "sales.void",
             "products.manage", "inventory.manage", "customers.manage", "discounts.manage",
-            "reports.view", "reports.export", "shifts.manage", "settings.manage",
-            "users.manage", "audit.view",
+            "reports.view", "reports.export", "accounting.view", "accounting.manage",
+            "shifts.manage", "settings.manage", "users.manage", "audit.view",
         ],
     },
     {
@@ -50,9 +52,9 @@ DEFAULT_ROLES: list[dict] = [
     },
     {
         "name": "Accountant",
-        "description": "Read-only access to money and reports.",
+        "description": "Read-only access to money, books and reports.",
         "system": False,
-        "permissions": ["sales.view_all", "reports.view", "reports.export", "audit.view"],
+        "permissions": ["sales.view_all", "reports.view", "reports.export", "accounting.view", "audit.view"],
     },
 ]
 

@@ -258,6 +258,18 @@ MODULE_CATALOG: list[dict] = [
         ],
     },
     {
+        "key": "accounting",
+        "name": "Accounting",
+        "category": "Finance",
+        "icon": "coins",
+        "description": "Double-entry books: chart of accounts, auto-posted journals, expenses, supplier bills, customer invoices, banking, fixed assets and financial statements.",
+        "default": True,
+        "permissions": ["accounting.view"],
+        "schema": [
+            {"key": "fiscal_year_start_month", "label": "Financial year starts (month 1-12)", "type": "number", "default": 1, "min": 1, "max": 12},
+        ],
+    },
+    {
         "key": "receipts",
         "name": "Receipt Designer",
         "category": "Finance",
