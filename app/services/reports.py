@@ -1117,11 +1117,14 @@ def stock_valuation(company) -> dict:
     retail_cents = sum(
         int(round(max(0.0, float(row[2] or 0)) * int(row[5] or 0))) for row in rows
     )
+    profit_cents = retail_cents - cost_cents
     return {
         "products": len(rows),
         "cost_cents": cost_cents,
         "retail_cents": retail_cents,
-        "profit_cents": retail_cents - cost_cents,
+        "profit_cents": profit_cents,
+        # Potential margin as a return on what the stock cost (not on expected sales).
+        "margin_percent": round(profit_cents / cost_cents * 100, 1) if cost_cents else 0,
     }
 
 

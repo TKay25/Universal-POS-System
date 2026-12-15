@@ -426,8 +426,13 @@ export default async function inventoryView(ctx) {
     const low = summary ? summary.low_stock : tracked.filter((product) => product.is_low_stock).length;
     const out = summary ? summary.out_of_stock : tracked.filter((product) => product.stock_qty <= 0).length;
     const trackedCount = summary ? summary.tracked : tracked.length;
+    const margin = summary ? summary.margin_cents : retailValue - stockValue;
+    // Potential margin is a return on the stock's cost, matching the phone view.
+    const marginPercent = summary?.margin_percent !== undefined
+      ? summary.margin_percent
+      : (stockValue ? Math.round((margin / stockValue) * 1000) / 10 : 0);
     kpiHost.appendChild(statCard({ compact: true, label: "Stock at cost", value: money(stockValue), icon: "cash", foot: `${trackedCount} tracked products` }));
-    kpiHost.appendChild(statCard({ compact: true, label: "Retail value", value: money(retailValue), icon: "trend", foot: `Potential margin ${money(retailValue - stockValue)}`, tone: "success" }));
+    kpiHost.appendChild(statCard({ compact: true, label: "Retail value", value: money(retailValue), icon: "trend", foot: `Potential margin ${money(margin)} · ${Number(marginPercent).toFixed(1)}%`, tone: "success" }));
     kpiHost.appendChild(statCard({ compact: true, label: "Low stock", value: String(low), icon: "warn", foot: low ? "Reorder soon" : "All healthy", tone: low ? "warning" : "success" }));
     kpiHost.appendChild(statCard({ compact: true, label: "Out of stock", value: String(out), icon: "x", foot: out ? "Not sellable" : "All available", tone: out ? "danger" : "" }));
   }

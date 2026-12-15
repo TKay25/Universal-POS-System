@@ -277,9 +277,10 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
 
     const valuation = data.stock_value || null;
     if (valuation) {
-      const expectedMargin = valuation.retail_cents
-        ? (valuation.profit_cents / valuation.retail_cents) * 100
-        : 0;
+      // Margin is the potential profit earned on the stock's value (cost), not a share of sales.
+      const marginPercent = valuation.margin_percent ?? (
+        valuation.cost_cents ? (valuation.profit_cents / valuation.cost_cents) * 100 : 0
+      );
       const metric = (label, value, tone = "") => h("div", { class: "mstat" },
         h("span", { class: "mstat__label" }, label),
         h("span", { class: `mstat__value${tone ? ` ${tone}` : ""}` }, value));
@@ -291,7 +292,7 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
           metric("Stock value", money(valuation.cost_cents)),
           metric("Expected sales", money(valuation.retail_cents)),
           metric("Profit", money(valuation.profit_cents), valuation.profit_cents > 0 ? "is-good" : ""),
-          metric("Profit margin", `${expectedMargin.toFixed(1)}%`)),
+          metric("Profit margin", `${Number(marginPercent).toFixed(1)}%`)),
         h("div", { class: "mcard__note" },
           "What the shelves are worth today, and what they return if everything sells at the listed price.")));
     }
@@ -517,7 +518,10 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
 
     const summary = data.summary;
     if (summary && summary.products) {
-      const margin = summary.retail_cents ? (summary.profit_cents / summary.retail_cents) * 100 : 0;
+      // Potential profit as a return on what the stock cost (not on expected sales).
+      const margin = summary.margin_percent ?? (
+        summary.cost_cents ? (summary.profit_cents / summary.cost_cents) * 100 : 0
+      );
       const moneyRow = (label, cents, good = false) => h("div", { class: "mrow" },
         h("span", { class: "truncate" }, label),
         h("span", { class: `num strong mval${good ? " mval--good" : ""}` }, money(cents)));

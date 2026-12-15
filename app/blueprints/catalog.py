@@ -406,12 +406,15 @@ def _catalog_summary(company, query) -> dict:
             low += 1
         if qty <= 0:
             out += 1
+    margin = retail - stock_cost
     return {
         "products": len(rows),
         "tracked": tracked,
         "stock_cost_cents": stock_cost,
         "retail_cents": retail,
-        "margin_cents": retail - stock_cost,
+        "margin_cents": margin,
+        # Potential margin as a return on what the stock cost (not on expected sales).
+        "margin_percent": round(margin / stock_cost * 100, 1) if stock_cost else 0,
         "low_stock": low,
         "out_of_stock": out,
     }

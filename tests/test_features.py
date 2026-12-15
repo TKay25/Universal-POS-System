@@ -751,8 +751,29 @@ def test_catalog_summary_covers_every_product_not_just_one_page(client, owner, a
     assert summary["stock_cost_cents"] == 10 * 3000 + 210 * 100 == 51000
     assert summary["retail_cents"] == 10 * 5000 + 210 * 200 == 92000
     assert summary["margin_cents"] == 41000
+    assert summary["margin_percent"] == 80.4  # 41,000 over the 51,000 stock value
     assert summary["low_stock"] == 0
     assert summary["out_of_stock"] == 0
+
+
+def test_stock_margin_is_potential_margin_over_stock_value(client, owner):
+    """Margin on the shelves is profit over what the stock cost, not over expected sales."""
+    headers = owner["headers"]
+    make_product(client, headers, name="Margin Mug", sku="MRG-1", barcode="400000009",
+                 stock_qty=10, price="15.00", cost="10.00")
+
+    summary = client.get("/api/products", headers=headers).get_json()["summary"]
+    assert summary["stock_cost_cents"] == 10000
+    assert summary["retail_cents"] == 15000
+    assert summary["margin_cents"] == 5000
+    # 5,000 / 10,000 = 50% (on cost), not 5,000 / 15,000 = 33.3% (on expected sales).
+    assert summary["margin_percent"] == 50.0
+
+    valuation = client.get("/api/reports/low_stock", headers=headers).get_json()["summary"]
+    assert valuation["margin_percent"] == 50.0
+
+    mobile = client.get("/api/reports/mobile", headers=headers).get_json()
+    assert mobile["stock_value"]["margin_percent"] == 50.0
 
 
 def test_stock_at_cost_uses_fifo_value_not_latest_buying_price(client, owner):
@@ -973,6 +994,9 @@ def test_low_stock_report_and_mobile_snapshot(client, owner):
     assert valuation["retail_cents"] == sum(int(round(row[2] * row[5])) for row in inventory["rows"])
     assert valuation["profit_cents"] == valuation["retail_cents"] - valuation["cost_cents"]
     assert valuation["cost_cents"] == 5 * product["cost_cents"] + 90 * 8000
+    assert valuation["margin_percent"] == round(
+        valuation["profit_cents"] / valuation["cost_cents"] * 100, 1
+    ) == 50.0
 
     # The report is gated on the inventory module, like the rest of the stock family.
     keys = {entry["key"] for entry in client.get("/api/reports/catalog", headers=headers).get_json()["reports"]}
@@ -1001,6 +1025,7 @@ def test_low_stock_report_and_mobile_snapshot(client, owner):
     assert data["stock_value"]["profit_cents"] == (
         data["stock_value"]["retail_cents"] - data["stock_value"]["cost_cents"]
     )
+    assert data["stock_value"]["margin_percent"] == 50.0
     download_keys = [item["key"] for item in data["downloads"]]
     assert download_keys[:2] == ["summary", "sales"]
     assert "low_stock" in download_keys
