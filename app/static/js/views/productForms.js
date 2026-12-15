@@ -90,6 +90,67 @@ export function openProductForm({
 
   const sku = textInput({ value: product?.sku || "", placeholder: "SKU-001" });
   const barcode = textInput({ value: product?.barcode || "", placeholder: "Scan or type a barcode" });
+
+  /* Adding a product: SKU follows the name initials + 3 random digits, and the
+     in-store barcode is minted automatically. Both can be switched off under
+     Settings → Sales & numbering; anything typed by hand is never overwritten. */
+  let fillAutoSku = null;
+  if (!isEdit) {
+    if (setting("sales", "auto_sku", true) !== false) {
+      const takenSkus = new Set(knownProducts
+        .map((row) => String(row.sku || "").trim().toLowerCase())
+        .filter(Boolean));
+      const skuPrefix = () => {
+        const letters = String(name.value || "")
+          .split(/\s+/)
+          .map((word) => (word.match(/[A-Za-z0-9]/) || [""])[0])
+          .join("")
+          .toUpperCase()
+          .slice(0, 4);
+        return letters || "SKU";
+      };
+      const mintSku = (prefix) => {
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          const code = `${prefix}${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
+          if (!takenSkus.has(code.toLowerCase())) return code;
+        }
+        return `${prefix}${String(Date.now()).slice(-3)}`;
+      };
+      let autoSku = "";
+      let autoPrefix = "";
+      fillAutoSku = () => {
+        if (sku.value.trim() && sku.value !== autoSku) return;
+        if (!name.value.trim()) {
+          if (autoSku && sku.value === autoSku) sku.value = "";
+          autoSku = "";
+          autoPrefix = "";
+          return;
+        }
+        const prefix = skuPrefix();
+        // Keep the same digits while only a trailing word/space changes the name.
+        if (autoSku && prefix === autoPrefix) {
+          sku.value = autoSku;
+          return;
+        }
+        autoPrefix = prefix;
+        autoSku = mintSku(prefix);
+        sku.value = autoSku;
+      };
+      name.addEventListener("input", debounce(fillAutoSku, 160));
+      name.addEventListener("blur", () => {
+        if (!sku.value.trim()) fillAutoSku();
+      });
+      sku.addEventListener("input", () => {
+        if (sku.value !== autoSku) {
+          autoSku = "";
+          autoPrefix = "";
+        }
+      });
+    }
+    if (setting("sales", "auto_barcode", true) !== false && moduleOn("barcode") && !barcode.value.trim()) {
+      barcode.value = newInStoreCode(knownProducts.map((row) => row.barcode).filter(Boolean));
+    }
+  }
   const description = textarea({ value: product?.description || "", rows: 2 });
   const initialCategory = categories.find((c) => String(c.id) === String(product?.category_id || ""));
   const department = select({
@@ -345,6 +406,7 @@ export function openProductForm({
   submit.addEventListener("click", async () => {
     submit.setLoading(true);
     clear(errorHost);
+    if (fillAutoSku && !sku.value.trim()) fillAutoSku();
     const addingStock = trackStock.input.checked && addsStock();
     if (addingStock && !funding.value()) {
       errorHost.appendChild(alertBox("Choose the funding source - profits from sales or a capital injection.", "danger"));

@@ -57,6 +57,7 @@ SETTINGS_SPEC: dict[str, dict[str, str]] = {
         "prefix": "str", "next_number": "int:1,99999999", "number_padding": "int:0,10",
         "default_tax_rate_id": "nullable_int", "default_payment_method_id": "nullable_int",
         "allow_zero_price": "bool", "show_out_of_stock": "bool", "markup_percent": "float:0,1000",
+        "auto_sku": "bool", "auto_barcode": "bool",
     },
     "receipts": {"paper_width": "enum:58mm,80mm,A4", "header_note": "long", "terms": "long", "thank_you": "long"},
     "dashboard": {"widgets": "widgets"},

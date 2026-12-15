@@ -514,6 +514,8 @@ SECTION_RENDERERS.sales = async (host) => {
   markup.classList.add("num");
   const allowZero = switchControl({ checked: Boolean(cfg.allow_zero_price), label: "Allow zero-value sales" });
   const showOut = switchControl({ checked: cfg.show_out_of_stock !== false, label: "Show out-of-stock products on the till" });
+  const autoSku = switchControl({ checked: cfg.auto_sku !== false, label: "Auto-generate SKU" });
+  const autoBarcode = switchControl({ checked: cfg.auto_barcode !== false, label: "Auto-create barcode" });
 
   const preview = h("div", { class: "change-due" },
     h("span", {}, "Next receipt"), h("span", { class: "mono" }, ""));
@@ -552,7 +554,7 @@ SECTION_RENDERERS.sales = async (host) => {
   markup.addEventListener("input", updateMarkupExample);
   updateMarkupExample();
 
-  host.appendChild(card("Pricing", "Suggested selling price when adding a product",
+  host.appendChild(card("New product defaults", "What the Add product form fills in for you",
     h("div", { class: "col gap-4" },
       formGrid([
         field({
@@ -562,9 +564,26 @@ SECTION_RENDERERS.sales = async (host) => {
         }),
       ]),
       markupExample,
-      h("div", { class: "flex justify-end" }, saveButton("Save markup", () => saveSettings({
-        sales: { markup_percent: Number(markup.value) || 0 },
-      }, "Markup updated."))))));
+      h("div", { class: "col" },
+        switchRow({
+          title: "Auto-generate SKU",
+          hint: "Fills SKU from the product name initials plus 3 random digits, e.g. Almond Croissant → AC482. Edits are never overwritten.",
+          checked: autoSku.input.checked,
+          onChange: (value) => { autoSku.input.checked = value; },
+        }),
+        switchRow({
+          title: "Auto-create in-store barcode",
+          hint: "Clicks Make code for you on a new product (needs the Barcode studio module).",
+          checked: autoBarcode.input.checked,
+          onChange: (value) => { autoBarcode.input.checked = value; },
+        })),
+      h("div", { class: "flex justify-end" }, saveButton("Save product defaults", () => saveSettings({
+        sales: {
+          markup_percent: Number(markup.value) || 0,
+          auto_sku: autoSku.input.checked,
+          auto_barcode: autoBarcode.input.checked,
+        },
+      }, "Product defaults saved."))))));
 
   host.appendChild(card("Selling rules", "Small switches with a big impact on the till",
     h("div", { class: "col" },

@@ -341,6 +341,34 @@ def test_markup_setting_defaults_to_30_percent_and_is_editable(client, owner):
     assert client.get("/api/company/settings", headers=headers).get_json()["settings"]["sales"]["markup_percent"] == 42.5
 
 
+def test_auto_sku_and_barcode_settings_default_on_and_toggle(client, owner):
+    headers = owner["headers"]
+    sales = client.get("/api/company/settings", headers=headers).get_json()["settings"]["sales"]
+    assert sales["auto_sku"] is True
+    assert sales["auto_barcode"] is True
+
+    updated = client.patch(
+        "/api/company/settings",
+        json={"sales": {"auto_sku": False, "auto_barcode": False}},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.get_json()
+    sales = updated.get_json()["settings"]["sales"]
+    assert sales["auto_sku"] is False
+    assert sales["auto_barcode"] is False
+    # Other new-product defaults are untouched by the toggle.
+    assert sales["markup_percent"] == 30
+
+    restored = client.patch(
+        "/api/company/settings",
+        json={"sales": {"auto_sku": True}},
+        headers=headers,
+    )
+    assert restored.status_code == 200, restored.get_json()
+    assert restored.get_json()["settings"]["sales"]["auto_sku"] is True
+    assert restored.get_json()["settings"]["sales"]["auto_barcode"] is False
+
+
 def test_module_config_is_schema_validated(client, owner):
     headers = owner["headers"]
     ok = client.patch(

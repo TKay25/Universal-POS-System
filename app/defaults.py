@@ -96,6 +96,9 @@ DEFAULT_SETTINGS: dict = {
         "show_out_of_stock": True,
         # New-product form prefills Selling price = Buying price x (1 + this/100).
         "markup_percent": 30,
+        # New-product form fills SKU (name initials + 3 digits) and an in-store barcode.
+        "auto_sku": True,
+        "auto_barcode": True,
     },
     "receipts": {
         "paper_width": "80mm",
