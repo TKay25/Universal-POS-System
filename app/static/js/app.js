@@ -40,6 +40,7 @@ import workspaceView from "./views/workspace.js";
 import activityView from "./views/activity.js";
 import mobileAppView from "./views/mobileApp.js";
 import passwordGate, { openPasswordDialog } from "./views/password.js";
+import portalView, { availablePortals } from "./views/portals.js";
 
 const views = {
   dashboard: dashboardView,
@@ -373,10 +374,10 @@ async function boot() {
     // Signed-in users always land on a real screen, never on the sign-in hash.
     const hash = window.location.hash.replace(/^#/, "");
     if (!hash || hash === "/login" || hash === "/register") {
-      const canSell = currentCompany() && moduleOn("pos") && hasPerm("pos.sell");
-      const target = canSell ? "/pos" : "/dashboard";
-      window.history.replaceState({ path: target }, "", `#${target}`);
-    } else if (hash.startsWith("/products")) {
+      enterAfterAuth();
+      return;
+    }
+    if (hash.startsWith("/products")) {
       // The Products tab folded into Inventory; keep old links working.
       window.history.replaceState({ path: "/inventory" }, "", "#/inventory");
     }
@@ -428,12 +429,47 @@ function renderAuth(message = "") {
     initialError: message,
     onAuthed: () => {
       store.set({ ready: true });
-      const canSell = currentCompany() && moduleOn("pos") && hasPerm("pos.sell");
-      const target = canSell ? "/pos" : "/dashboard";
-      window.history.replaceState({ path: target }, "", `#${target}`);
-      renderShell();
+      enterAfterAuth();
     },
   }));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Portals: choose POS or Accounting after sign-in, switch any time          */
+/* ------------------------------------------------------------------------- */
+function enterPortal(path) {
+  window.history.replaceState({ path }, "", `#${path}`);
+  renderShell();
+}
+
+function renderPortalChooser() {
+  const root = document.getElementById("root");
+  destroyMobile();
+  shellEl = null;
+  shellMode = "portal";
+  tabs.closeAll();
+  document.documentElement.dataset.shell = "portal";
+  applyBranding();
+  clear(root);
+  root.appendChild(portalView({
+    onEnter: (portal) => enterPortal(portal.path),
+    onSignOut: signOut,
+  }));
+}
+
+/* After sign-in: prompt for a portal when there is a real choice to make.
+   Phones keep their single mobile shell; a single portal enters directly. */
+function enterAfterAuth({ prompt = true } = {}) {
+  const portals = availablePortals();
+  if (prompt && !isMobileShell() && portals.length > 1) {
+    renderPortalChooser();
+    return;
+  }
+  const canSell = currentCompany() && moduleOn("pos") && hasPerm("pos.sell");
+  const target = !isMobileShell() && portals.length
+    ? portals[0].path
+    : (canSell ? "/pos" : "/dashboard");
+  enterPortal(target);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -593,12 +629,11 @@ function renderFirstRun() {
     onDone: () => {
       const session = getSession();
       store.set({ session: { ...session, user: { ...session.user, must_change_password: false } } });
-      if (!window.location.hash.startsWith("#/")) {
-        const canSell = currentCompany() && moduleOn("pos") && hasPerm("pos.sell");
-        const target = canSell ? "/pos" : "/dashboard";
-        window.history.replaceState({ path: target }, "", `#${target}`);
+      if (window.location.hash.startsWith("#/") && window.location.hash !== "#/login") {
+        renderShell();
+      } else {
+        enterAfterAuth();
       }
-      renderShell();
       toast("Password saved. Welcome to Universal POS.", "success");
     },
     onSignOut: signOut,
@@ -828,6 +863,36 @@ function renderTopbar(topbar) {
     onClick: () => flipTheme(themeBtn),
   });
   topbar.appendChild(themeBtn);
+
+  // One-click jump between portals from anywhere in the app.
+  const portals = availablePortals();
+  if (portals.length > 1) {
+    const openPortalMenu = (event) => {
+      const currentPath = window.location.hash.replace(/^#/, "");
+      menu(event.currentTarget, [
+        ...portals.map((portal) => ({
+          label: currentPath === portal.path || currentPath.startsWith(`${portal.path}/`)
+            ? `${portal.title} · current`
+            : portal.title,
+          icon: portal.icon,
+          onClick: () => router?.go(portal.path),
+        })),
+        "-",
+        { label: "Portal chooser", icon: "grid", onClick: () => renderPortalChooser() },
+      ]);
+    };
+    if (narrow) {
+      topbar.appendChild(iconButton("grid", { title: "Switch portal", onClick: openPortalMenu }));
+    } else {
+      topbar.appendChild(button("Portals", {
+        size: "sm",
+        variant: "ghost",
+        icon: "grid",
+        title: "Switch portal",
+        onClick: openPortalMenu,
+      }));
+    }
+  }
 
   if (hasPerm("pos.sell") && currentCompany() && !isAllBranches()) {
     topbar.appendChild(button("New sale", {
@@ -1230,8 +1295,8 @@ window.addEventListener("pos:branding-changed", () => {
   const onChange = () => {
     if (!isAuthed()) return;
     const narrow = narrowViewport();
-    if (shellMode === "gate") {
-      // Keep what they typed: the gate is the same layout at every width.
+    if (shellMode === "gate" || (shellMode === "portal" && !isMobileShell())) {
+      // The password gate and portal chooser work the same at every desktop width.
       viewportNarrow = narrow;
       return;
     }
