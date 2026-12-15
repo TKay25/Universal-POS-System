@@ -457,19 +457,12 @@ function renderPortalChooser() {
   }));
 }
 
-/* After sign-in: prompt for a portal when there is a real choice to make.
-   Phones keep their single mobile shell; a single portal enters directly. */
-function enterAfterAuth({ prompt = true } = {}) {
-  const portals = availablePortals();
-  if (prompt && !isMobileShell() && portals.length > 1) {
-    renderPortalChooser();
-    return;
-  }
+/* After sign-in: go straight to the till (or the dashboard when the role cannot
+   sell). Accounting is a tab inside the same shell, so there is no chooser stage;
+   the top-bar Portals menu switches between POS and Accounting at any time. */
+function enterAfterAuth() {
   const canSell = currentCompany() && moduleOn("pos") && hasPerm("pos.sell");
-  const target = !isMobileShell() && portals.length
-    ? portals[0].path
-    : (canSell ? "/pos" : "/dashboard");
-  enterPortal(target);
+  enterPortal(canSell ? "/pos" : "/dashboard");
 }
 
 /* ------------------------------------------------------------------------- */

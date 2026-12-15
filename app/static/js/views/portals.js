@@ -1,4 +1,4 @@
-/* Portal chooser: pick Point of Sale or Accounting after sign-in, switch any time. */
+/* Portal chooser: switch between Point of Sale and Accounting at any time. */
 
 import { h } from "../core/dom.js";
 import { icon } from "../core/icons.js";
