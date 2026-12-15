@@ -271,6 +271,11 @@ export default async function accountingView() {
         label: "Owed to suppliers", value: money(data.payables_cents), icon: "truck",
         foot: `${data.open_bills} open bill${data.open_bills === 1 ? "" : "s"}`,
       }),
+      statCard({
+        label: "Capital injected", value: money(data.capital_injected_cents), icon: "arrowUp",
+        tone: data.capital_injected_cents > 0 ? "info" : "",
+        foot: `This period · ${money(data.capital_balance_cents)} total capital`,
+      }),
       statCard({ label: "Inventory", value: money(data.inventory_cents), icon: "box", foot: "At cost" }),
       statCard({ label: "Tax due", value: money(data.tax_due_cents), icon: "percent", foot: "Output less input tax" }),
     ]));

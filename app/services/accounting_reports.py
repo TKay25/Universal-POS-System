@@ -412,6 +412,13 @@ def overview(company, start: date, end: date) -> dict:
             return debit - credit
         return (debit - credit) if account.normal_side == "debit" else (credit - debit)
 
+    def is_capital(account: Account | None) -> bool:
+        # Owner capital and any custom equity account; drawings, opening equity
+        # and retained earnings are not fresh capital pooled into the business.
+        return account is not None and account.type == "equity" and account.system_key not in {
+            "opening_balance_equity", "owner_drawings", "retained_earnings",
+        }
+
     cash_cents = 0
     for account in accounts:
         if account.is_cash or account.system_key in CASH_KEYS:
@@ -419,6 +426,7 @@ def overview(company, start: date, end: date) -> dict:
             cash_cents += debit - credit
     revenue_cents = 0
     expenses_cents = 0
+    capital_injected_cents = 0
     for account_id, (debit, credit) in raw_period.items():
         account = by_id.get(account_id)
         if account is None:
@@ -427,6 +435,13 @@ def overview(company, start: date, end: date) -> dict:
             revenue_cents += credit - debit
         elif account.type == "expense":
             expenses_cents += debit - credit
+        elif is_capital(account):
+            capital_injected_cents += credit - debit
+    capital_balance_cents = sum(
+        int(raw_all.get(account.id, (0, 0))[1] or 0) - int(raw_all.get(account.id, (0, 0))[0] or 0)
+        for account in accounts
+        if is_capital(account)
+    )
     output = chart.get("tax_output")
     tax_in = chart.get("tax_input")
     tax_due = balance_of(output.id if output else None) - balance_of(tax_in.id if tax_in else None)
@@ -447,6 +462,8 @@ def overview(company, start: date, end: date) -> dict:
         "revenue_cents": revenue_cents,
         "expenses_cents": expenses_cents,
         "net_profit_cents": revenue_cents - expenses_cents,
+        "capital_injected_cents": int(capital_injected_cents),
+        "capital_balance_cents": int(capital_balance_cents),
         "tax_due_cents": int(tax_due),
         "open_bills": SupplierBill.query.filter(
             SupplierBill.company_id == company.id,

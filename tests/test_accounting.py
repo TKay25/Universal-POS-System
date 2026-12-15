@@ -411,6 +411,16 @@ def test_stock_receipts_and_adjustments_follow_funding(client, owner):
     assert chart["inventory_adjustments"]["balance_cents"] == 2000
     assert trial(client, headers)["balanced"]
 
+    # Capital pooled in during the period must show on the accounting overview
+    # (profit-funded stock does not count as capital).
+    overview = statement(client, headers, "/api/accounting/overview", **{"from": TODAY, "to": TODAY})
+    assert overview["capital_injected_cents"] == 6000
+    assert overview["capital_balance_cents"] == 6000
+    earlier = statement(client, headers, "/api/accounting/overview",
+                        **{"from": "2020-01-01", "to": "2020-01-31"})
+    assert earlier["capital_injected_cents"] == 0
+    assert earlier["capital_balance_cents"] == 6000  # balance still stands today
+
 
 def test_store_credit_refund_and_layby_deposits_hit_liabilities(client, owner):
     headers = owner["headers"]
