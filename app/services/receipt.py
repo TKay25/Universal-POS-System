@@ -32,11 +32,13 @@ _CODE128 = (
 )
 
 
-def barcode_svg(data: str, *, height: int = 46, module: float = 1.7, quiet: int = 10) -> str:
+def barcode_svg(data: str, *, height: int = 46, module: float = 1.7, quiet: int = 10,
+                max_width_px: float | None = None) -> str:
     """Render ``data`` as an inline Code 128 SVG.
 
     Characters outside printable ASCII are dropped; an empty result yields an
-    empty string so the caller can omit the block entirely.
+    empty string so the caller can omit the block entirely. ``max_width_px``
+    shrinks the module width so a long number still fits narrow paper.
     """
     text = "".join(ch for ch in (data or "") if 32 <= ord(ch) <= 126)
     if not text:
@@ -56,6 +58,8 @@ def barcode_svg(data: str, *, height: int = 46, module: float = 1.7, quiet: int 
                 bars.append((cursor, width))
             cursor += width
     total_modules = cursor + quiet
+    if max_width_px and total_modules * module > max_width_px:
+        module = max(0.5, max_width_px / total_modules)
     width_px = round(total_modules * module, 2)
 
     rects = "".join(
@@ -223,6 +227,63 @@ TEMPLATE_CSS = {
 }
 
 
+# 58mm rolls are about 48mm of printable width (roughly 30 small monospace
+# characters). Appended after the template so these rules win; the unit-price
+# column is hidden so item names get the room and nothing overflows the paper.
+NARROW_CSS = """
+/* ---- 58mm paper ---- */
+.sheet { width: 58mm; min-height: 60mm; padding: 4mm 3mm 6mm; font-size: 9.6px; line-height: 1.4; }
+.brand { margin-bottom: 6px; }
+.brand img { max-width: 30mm; max-height: 13mm; }
+.brand h1 { font-size: 13px; letter-spacing: .04em; }
+.brand p { font-size: 8.6px; }
+.rule { margin: 5px 0; }
+.meta, .meta table { font-size: 8.6px; }
+.meta { gap: 4px; }
+.meta table { width: 100%; }
+.meta td { padding: 0 0 1px; }
+.meta td:first-child { padding-right: 4px; }
+.meta td:last-child { text-align: right; overflow-wrap: anywhere; }
+table.items { font-size: 9.2px; table-layout: fixed; }
+table.items th { font-size: 8px; letter-spacing: .02em; padding-bottom: 2px; }
+table.items td { padding: 2px 0; }
+table.items th.col-price, table.items td.col-price { display: none; }
+table.items th:first-child, table.items td:first-child { width: 24px; padding-right: 4px; }
+table.items th:last-child, table.items td:last-child { width: 58px; white-space: nowrap; }
+.item-name { font-weight: 600; overflow-wrap: anywhere; }
+.item-note { font-size: 8.2px; }
+.totals { font-size: 9.4px; margin-top: 6px; }
+.totals tr.grand td { font-size: 12.5px; padding-top: 4px; }
+.pay { font-size: 9px; margin-top: 5px; }
+.pay .row { gap: 6px; }
+.code { margin-top: 8px; }
+.code svg { max-width: 100%; height: auto; }
+.code .num { font-size: 8.4px; letter-spacing: .1em; }
+.foot { font-size: 8.8px; margin-top: 8px; overflow-wrap: anywhere; }
+.terms { font-size: 8px; overflow-wrap: anywhere; }
+.flag { font-size: 8.8px; padding: 1px 6px; letter-spacing: .14em; }
+@media print {
+  .sheet { width: auto; margin: 0; box-shadow: none; padding: 0 2.2mm; }
+  @page { size: 58mm auto; margin: 0; }
+}
+"""
+
+
+def _paper_width(company) -> str:
+    """The configured receipt paper: 58mm, 80mm or A4."""
+    width = str((company.settings.get("receipts") or {}).get("paper_width") or "80mm")
+    return width if width in {"58mm", "80mm", "A4"} else "80mm"
+
+
+def _template_css(template: str, paper: str) -> str:
+    css = TEMPLATE_CSS[template]
+    if paper == "58mm" and template != "a4":
+        # Retarget the base page rule, then layer the compact layout on top.
+        css = css.replace("@page { size: 80mm auto; margin: 0; }", "@page { size: 58mm auto; margin: 0; }")
+        css += NARROW_CSS
+    return css
+
+
 def _tax_breakdown(items) -> "OrderedDict[str, int]":
     breakdown: "OrderedDict[str, int]" = OrderedDict()
     for item in items:
@@ -237,6 +298,10 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
     template = config.get("template") or "thermal"
     if template not in TEMPLATE_CSS:
         template = "thermal"
+    paper = _paper_width(company)
+    if paper == "A4" and template in {"thermal", "minimal"}:
+        template = "a4"
+    narrow = paper == "58mm" and template != "a4"
 
     branding = settings.get("branding", {})
     business = settings.get("business", {})
@@ -288,7 +353,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
             "<tr>"
             f'<td class="num">{_e(qty)}</td>'
             f'<td><div class="item-name">{_e(item.name)}</div>{sku}{note}</td>'
-            f'<td class="num">{_e(money(item.unit_price_cents, settings))}</td>'
+            f'<td class="num col-price">{_e(money(item.unit_price_cents, settings))}</td>'
             f'<td class="num">{_e(money(item.line_total_cents, settings))}</td>'
             "</tr>"
         )
@@ -344,7 +409,13 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 
     barcode_block = ""
     if show_barcode:
-        svg = barcode_svg(sale.number)
+        svg = barcode_svg(
+            sale.number,
+            height=40 if narrow else 46,
+            module=1.2 if narrow else 1.7,
+            quiet=6 if narrow else 10,
+            max_width_px=170 if narrow else None,
+        )
         if svg:
             barcode_block = f'<div class="code">{svg}<div class="num">{_e(sale.number)}</div></div>'
     qr_block = ""
@@ -439,7 +510,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
           <div class="meta"><table>{meta_table}</table></div>
           <div class="rule"></div>
           <table class="items">
-            <thead><tr><th>Qty</th><th>Item</th><th class="num">Amount</th></tr></thead>
+            <thead><tr><th>Qty</th><th>Item</th><th class="num col-price">Price</th><th class="num">Amount</th></tr></thead>
             <tbody>{''.join(item_rows)}</tbody>
           </table>
           <div class="rule"></div>
@@ -464,7 +535,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{_e(title)}</title>
-<style>{TEMPLATE_CSS[template]}</style>
+<style>{_template_css(template, paper)}</style>
 </head>
 <body>
 {layout}
@@ -487,6 +558,8 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
     template = config.get("template") if config.get("template") in TEMPLATE_CSS else "thermal"
     if template == "a4":
         template = "thermal"
+    paper = _paper_width(company)
+    narrow = paper == "58mm"
 
     logo_url = branding.get("logo_data_url") or ""
     logotype = company.wordmark
@@ -500,7 +573,7 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
         "<tr>"
         f'<td class="num">{_e(f"{item.qty:g}")}</td>'
         f"<td><div class='item-name'>{_e(item.name)}</div></td>"
-        f'<td class="num">{_e(money(item.unit_price_cents, settings_dict))}</td>'
+        f'<td class="num col-price">{_e(money(item.unit_price_cents, settings_dict))}</td>'
         f'<td class="num">{_e(money(item.line_total_cents, settings_dict))}</td>'
         "</tr>"
         for item in layby.items
@@ -517,7 +590,13 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
 
     status_label = {"active": "ACTIVE", "completed": "SETTLED", "cancelled": "CANCELLED"}.get(layby.status, layby.status.upper())
     barcode_block = ""
-    svg = barcode_svg(layby.number, height=38, module=1.4)
+    svg = barcode_svg(
+        layby.number,
+        height=34 if narrow else 38,
+        module=1.1 if narrow else 1.4,
+        quiet=6 if narrow else 10,
+        max_width_px=170 if narrow else None,
+    )
     if svg:
         barcode_block = f'<div class="code">{svg}<div class="num">{_e(layby.number)}</div></div>'
 
@@ -526,7 +605,7 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{_e(logotype)} · Lay-by {_e(layby.number)}</title>
-<style>{TEMPLATE_CSS[template]}</style></head>
+<style>{_template_css(template, paper)}</style></head>
 <body><div class="sheet">
   <div class="brand">
     {f'<img src="{_e(logo_url)}" alt="logo">' if logo_url else ''}
@@ -548,7 +627,7 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
   </table></div>
   <div class="rule"></div>
   <table class="items">
-    <thead><tr><th>Qty</th><th>Item</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>Qty</th><th>Item</th><th class="num col-price">Price</th><th class="num">Amount</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
   <div class="rule"></div>

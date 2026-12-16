@@ -862,14 +862,14 @@ SECTION_RENDERERS.receipts = async (host) => {
   const template = select({
     value: cfg.template || "thermal",
     options: [
-      { value: "thermal", label: "Thermal 80mm" },
+      { value: "thermal", label: "Thermal" },
       { value: "minimal", label: "Minimal" },
       { value: "a4", label: "A4 invoice" },
     ],
   });
   const paper = select({
     value: general.paper_width || "80mm",
-    options: [{ value: "58mm", label: "58mm" }, { value: "80mm", label: "80mm" }, { value: "A4", label: "A4" }],
+    options: [{ value: "58mm", label: "58mm roll" }, { value: "80mm", label: "80mm roll" }, { value: "A4", label: "A4" }],
   });
   const showLogo = switchControl({ checked: cfg.show_logo !== false, label: "Show company logo" });
   const showBarcode = switchControl({ checked: cfg.show_barcode !== false, label: "Show receipt barcode" });
@@ -888,7 +888,7 @@ SECTION_RENDERERS.receipts = async (host) => {
         h("div", { class: "col gap-4" },
           formGrid([
             field({ label: "Template", control: template }),
-            field({ label: "Paper width", control: paper }),
+            field({ label: "Paper width", control: paper, hint: "58mm compacts the receipt to fit a narrow roll" }),
           ]),
           h("div", { class: "col" }, showLogo, showBarcode, showCashier),
           field({ label: "Header note", control: headerNote }),

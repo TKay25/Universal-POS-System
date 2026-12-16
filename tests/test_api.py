@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 from app.extensions import db
@@ -294,6 +295,65 @@ def test_receipt_contains_barcode_and_number(client, owner):
     body = receipt.data.decode("utf-8")
     assert sale["number"] in body
     assert "<svg" in body and "barcode" in body
+
+
+def test_receipt_lays_out_for_58mm_paper(client, owner):
+    headers = owner["headers"]
+    product_id = create_product(client, headers)
+    method = bootstrap(client)["payment_methods"][0]
+    sale = checkout(client, headers, product_id, method["id"], 1000).get_json()["item"]
+
+    saved = client.patch(
+        "/api/company/settings",
+        json={"receipts": {"paper_width": "58mm"}},
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.get_json()
+
+    body = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "width: 58mm" in body
+    assert "size: 58mm auto" in body
+    assert "size: 80mm auto" not in body
+    assert "col-price" in body  # the unit-price column is hidden on narrow rolls
+    barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', body)
+    assert barcode is not None
+    narrow_width = float(barcode.group(1))
+    assert narrow_width <= 170  # barcode shrinks to fit the ~48mm printable width
+
+    # The designer preview uses the same paper setting.
+    preview = client.get("/api/company/receipt-preview", headers=headers).data.decode("utf-8")
+    assert "width: 58mm" in preview and "size: 58mm auto" in preview
+
+    restored = client.patch(
+        "/api/company/settings",
+        json={"receipts": {"paper_width": "80mm"}},
+        headers=headers,
+    )
+    assert restored.status_code == 200
+    wide = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "width: 80mm" in wide
+    assert "size: 80mm auto" in wide
+    assert "size: 58mm auto" not in wide
+    wide_barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', wide)
+    assert wide_barcode is not None and float(wide_barcode.group(1)) > narrow_width
+
+
+def test_receipt_a4_paper_uses_the_a4_layout(client, owner):
+    headers = owner["headers"]
+    product_id = create_product(client, headers)
+    method = bootstrap(client)["payment_methods"][0]
+    sale = checkout(client, headers, product_id, method["id"], 1000).get_json()["item"]
+
+    saved = client.patch(
+        "/api/company/settings",
+        json={"receipts": {"paper_width": "A4"}},
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.get_json()
+    body = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "width: 210mm" in body
+    assert "size: A4" in body
+    assert "size: 58mm auto" not in body
 
 
 # --------------------------------------------------------------------------- #
