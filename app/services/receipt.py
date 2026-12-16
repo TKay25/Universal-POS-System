@@ -135,6 +135,7 @@ TEMPLATE_CSS = {
     table.items { width: 100%; border-collapse: collapse; font-size: 10.8px; }
     table.items th { text-align: left; font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 3px; }
     table.items th.num, table.items td.num { text-align: right; }
+    table.items th:first-child, table.items td:first-child { white-space: nowrap; padding-right: 6px; }
     table.items td { padding: 3px 0; vertical-align: top; border-bottom: 1px dotted #ccc; }
     .item-name { font-weight: 600; }
     .item-note { font-size: 9.5px; color: #555; font-style: italic; }
@@ -179,6 +180,7 @@ TEMPLATE_CSS = {
     table.items { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
     table.items thead th { background: #0f172a; color: #fff; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; padding: 9px 10px; text-align: left; }
     table.items td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    table.items th:first-child, table.items td:first-child { white-space: nowrap; }
     table.items th.num, table.items td.num { text-align: right; }
     .item-note { font-size: 11px; color: #64748b; font-style: italic; }
     .item-sku { font-size: 10.5px; color: #94a3b8; }
@@ -211,6 +213,7 @@ TEMPLATE_CSS = {
     table.items { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
     table.items td { padding: 4px 0; border-bottom: 1px solid #eee; vertical-align: top; }
     table.items td.num { text-align: right; white-space: nowrap; }
+    table.items td:first-child { white-space: nowrap; padding-right: 6px; }
     .item-name { font-weight: 600; }
     .item-note { font-size: 9.5px; color: #666; }
     .totals { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11.5px; }
@@ -248,7 +251,7 @@ table.items { font-size: 9.2px; table-layout: fixed; }
 table.items th { font-size: 8px; letter-spacing: .02em; padding-bottom: 2px; }
 table.items td { padding: 2px 0; }
 table.items th.col-price, table.items td.col-price { display: none; }
-table.items th:first-child, table.items td:first-child { width: 24px; padding-right: 4px; }
+table.items th:first-child, table.items td:first-child { width: 26px; padding-right: 6px; }
 table.items th:last-child, table.items td:last-child { width: 58px; white-space: nowrap; }
 .item-name { font-weight: 600; overflow-wrap: anywhere; }
 .item-note { font-size: 8.2px; }
@@ -348,7 +351,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         sku = (
             f'<div class="item-sku">{_e(item.sku)}</div>' if template == "a4" and item.sku else ""
         )
-        qty = f"{item.qty:g}"
+        qty = f"{item.qty:g}x"
         item_rows.append(
             "<tr>"
             f'<td class="num">{_e(qty)}</td>'
@@ -366,7 +369,8 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         totals.append((label, -sale.discount_cents, "saving"))
     if show_tax:
         for rate, amount in _tax_breakdown(sale.items).items():
-            totals.append((f"Tax ({rate}%)", amount, ""))
+            if amount:
+                totals.append((f"Tax ({rate}%)", amount, ""))
     if sale.service_charge_cents:
         totals.append(("Service charge", sale.service_charge_cents, ""))
     if sale.tip_cents:
@@ -429,7 +433,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
     header_note = receipts.get("header_note") or ""
 
     business_meta = " · ".join(
-        [part for part in [business.get("phone"), business.get("email"), business.get("website")] if part]
+        [part for part in [business.get("phone"), business.get("website")] if part]
     )
     tax_line = f"VAT Reg No: {business.get('tax_number')}" if business.get("tax_number") else ""
     reg_line = f"Company Reg No: {business.get('company_reg_number')}" if business.get("company_reg_number") else ""
@@ -565,13 +569,13 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
     logotype = company.wordmark
     address_lines = [business.get("address"), business.get("city"), business.get("country")]
     address = ", ".join([line for line in address_lines if line])
-    meta = " · ".join([part for part in [business.get("phone"), business.get("email")] if part])
+    meta = " · ".join([part for part in [business.get("phone"), business.get("website")] if part])
     tax_line = f"VAT Reg No: {business.get('tax_number')}" if business.get("tax_number") else ""
     reg_line = f"Company Reg No: {business.get('company_reg_number')}" if business.get("company_reg_number") else ""
 
     rows = "".join(
         "<tr>"
-        f'<td class="num">{_e(f"{item.qty:g}")}</td>'
+        f'<td class="num">{_e(f"{item.qty:g}x")}</td>'
         f"<td><div class='item-name'>{_e(item.name)}</div></td>"
         f'<td class="num col-price">{_e(money(item.unit_price_cents, settings_dict))}</td>'
         f'<td class="num">{_e(money(item.line_total_cents, settings_dict))}</td>'

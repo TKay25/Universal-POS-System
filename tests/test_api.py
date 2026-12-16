@@ -297,6 +297,36 @@ def test_receipt_contains_barcode_and_number(client, owner):
     assert "<svg" in body and "barcode" in body
 
 
+def test_receipt_omits_email_and_zero_tax_and_marks_qty(client, owner):
+    headers = owner["headers"]
+    saved = client.patch(
+        "/api/company/settings",
+        json={"business": {"email": "shop@example.com", "phone": "+263 24 270 0000"}},
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.get_json()
+    product_id = create_product(client, headers)
+    method = bootstrap(client)["payment_methods"][0]
+    sale = checkout(client, headers, product_id, method["id"], 1000).get_json()["item"]
+
+    body = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "shop@example.com" not in body  # the account email stays off the customer's slip
+    assert "+263 24 270 0000" in body
+    assert "Tax (" not in body  # a zero tax line is dropped entirely
+    assert ">1x<" in body  # quantities read "1x"
+
+    tax = client.post(
+        "/api/company/taxes",
+        json={"name": "VAT 15", "rate": 15, "is_default": True},
+        headers=headers,
+    ).get_json()["item"]
+    client.patch("/api/company/settings", json={"sales": {"default_tax_rate_id": tax["id"]}}, headers=headers)
+    taxed_product = create_product(client, headers, name="Taxed Latte")
+    taxed = checkout(client, headers, taxed_product, method["id"], 1150).get_json()["item"]
+    taxed_body = client.get(f"/api/sales/{taxed['id']}/receipt").data.decode("utf-8")
+    assert "Tax (15%)" in taxed_body
+
+
 def test_receipt_lays_out_for_58mm_paper(client, owner):
     headers = owner["headers"]
     product_id = create_product(client, headers)

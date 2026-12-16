@@ -1271,6 +1271,25 @@ html[data-overlay] .auth { overflow: hidden; }
 .cart__empty { display: grid; place-items: center; text-align: center; padding: calc(var(--space-scale, 1) * 34px) calc(var(--space-scale, 1) * 22px); color: var(--text-3); gap: calc(var(--space-scale, 1) * 9px); height: 100%; }
 .cart__empty svg { width: 30px; height: 30px; opacity: .5; }
 
+/* Payment choices on the Current sale panel */
+.cart__pay { display: flex; flex-direction: column; gap: calc(var(--space-scale, 1) * 7px); margin-top: calc(var(--space-scale, 1) * 10px); padding-top: calc(var(--space-scale, 1) * 10px); border-top: 1px dashed var(--border); }
+.cart__pay-label { font-size: calc(var(--type-scale, 1) * 10.6px); font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+.cart__methods { grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px; }
+.cart__methods .pay-method { padding: 7px 9px; font-size: calc(var(--type-scale, 1) * 11.8px); border-radius: 9px; gap: 6px; }
+.cart__methods .pay-method svg { width: 14px; height: 14px; }
+.cart__pay-tender .field { gap: 4px; }
+.cart__pay-tender .field__label { font-size: calc(var(--type-scale, 1) * 11.2px); }
+.cart__pay-tender .input { height: 38px; }
+.cart__pay-hint { font-size: calc(var(--type-scale, 1) * 11.4px); color: var(--text-3); min-height: 14px; }
+.cart__pay-hint.is-good { color: var(--success); font-weight: 620; }
+.cart__pay-hint.is-warn { color: var(--warning); font-weight: 620; }
+.cart__pay-hint.is-bad { color: var(--danger); font-weight: 620; }
+
+/* Payment confirmation */
+.pay-confirm__items { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); max-height: 210px; overflow: auto; }
+.pay-confirm__item { display: flex; align-items: baseline; gap: 8px; font-size: calc(var(--type-scale, 1) * 12.8px); }
+.pay-confirm__qty { font-weight: 650; color: var(--text-2); min-width: 26px; font-variant-numeric: tabular-nums; }
+
 .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: calc(var(--space-scale, 1) * 8px); }
 .pay-method {
   display: flex; align-items: center; gap: calc(var(--space-scale, 1) * 8px);

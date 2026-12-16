@@ -64,6 +64,8 @@ export default async function posView(ctx) {
     locationId: null,
     lastSale: null,
     taxRates: [],
+    // Payment choice lives on the sale panel; survives cart re-renders.
+    pay: { methodId: null, tendered: "" },
   };
 
   const left = h("div", { class: "pos__left" });
@@ -397,6 +399,7 @@ export default async function posView(ctx) {
     state.note = "";
     state.tip = 0;
     state.redeem = 0;
+    state.pay = { methodId: null, tendered: "" };
     renderCart();
     renderGrid();
   }
@@ -783,6 +786,79 @@ export default async function posView(ctx) {
     }
     foot.appendChild(actions);
 
+    /* payment choices live on the sale panel: pick how they are paying and
+       type what they handed over; Proceed to pay shows the confirmation. */
+    if (state.methods.length) {
+      const selectedMethod = () => state.methods.find((row) => row.id === state.pay.methodId) || state.methods[0] || null;
+      const tendered = moneyInput({ value: state.pay.tendered || "", placeholder: "Leave blank for exact" });
+      const payHint = h("div", { class: "cart__pay-hint" });
+      const quickCash = h("div", { class: "quick-cash" });
+      const updatePayHint = () => {
+        const method = selectedMethod();
+        const raw = String(tendered.value || "").trim();
+        const cents = Math.max(0, Math.round((Number(raw.replace(/,/g, "")) || 0) * 100));
+        const change = cents - totals.total;
+        if (!raw) {
+          payHint.textContent = "Leave blank to charge the exact total.";
+          payHint.className = "cart__pay-hint";
+        } else if (change > 0 && method && method.type !== "cash") {
+          payHint.textContent = `${method.name} cannot exceed ${money(totals.total)}.`;
+          payHint.className = "cart__pay-hint is-bad";
+        } else if (change > 0) {
+          payHint.textContent = `Change ${money(change)}`;
+          payHint.className = "cart__pay-hint is-good";
+        } else if (change < 0) {
+          payHint.textContent = `${money(-change)} still due`;
+          payHint.className = "cart__pay-hint is-warn";
+        } else {
+          payHint.textContent = "Exact amount";
+          payHint.className = "cart__pay-hint is-good";
+        }
+      };
+      const methods = h("div", { class: "pay-grid cart__methods" });
+      const syncMethods = () => {
+        const active = selectedMethod();
+        methods.querySelectorAll(".pay-method").forEach((node, index) => {
+          node.classList.toggle("is-active", state.methods[index]?.id === active?.id);
+        });
+        quickCash.classList.toggle("hidden", active?.type !== "cash");
+        updatePayHint();
+      };
+      for (const method of state.methods) {
+        methods.appendChild(h("button", {
+          class: `pay-method${selectedMethod()?.id === method.id ? " is-active" : ""}`,
+          type: "button",
+          title: `Pay by ${method.name}`,
+          onClick: () => {
+            state.pay.methodId = method.id;
+            syncMethods();
+          },
+        }, icon(method.icon || "cash"), h("span", {}, method.name)));
+      }
+      for (const amount of ((state.config.pos || {}).quick_cash || [])) {
+        quickCash.appendChild(h("button", {
+          type: "button",
+          onClick: () => {
+            tendered.value = (Number(amount) / 100).toFixed(2);
+            state.pay.tendered = tendered.value;
+            updatePayHint();
+          },
+        }, money(Number(amount))));
+      }
+      tendered.addEventListener("input", () => {
+        state.pay.tendered = tendered.value;
+        updatePayHint();
+      });
+      foot.appendChild(h("div", { class: "cart__pay" },
+        h("div", { class: "cart__pay-label" }, "Payment method"),
+        methods,
+        h("div", { class: "cart__pay-tender" }, field({ label: "Amount tendered", control: tendered })),
+        payHint,
+        quickCash));
+      updatePayHint();
+      quickCash.classList.toggle("hidden", selectedMethod()?.type !== "cash");
+    }
+
     const payRow = h("div", { class: "flex gap-2 mt-3" });
     if (moduleOn("holders")) {
       payRow.appendChild(button("Hold", {
@@ -792,13 +868,13 @@ export default async function posView(ctx) {
         onClick: saveHold,
       }));
     }
-    payRow.appendChild(button(`Charge ${money(totals.total)}`, {
+    payRow.appendChild(button("Proceed to pay", {
       variant: "primary",
       size: "lg",
       icon: "card",
       block: true,
       disabled: !state.cart.length,
-      onClick: openPayment,
+      onClick: openPayConfirm,
     }));
     foot.appendChild(payRow);
     right.appendChild(foot);
@@ -1221,6 +1297,7 @@ export default async function posView(ctx) {
     state.note = payload.note || "";
     state.tip = payload.tip || 0;
     state.redeem = payload.redeem || 0;
+    state.pay = { methodId: null, tendered: "" };
     if (payload.customer_id) {
       get(`/customers/${payload.customer_id}`)
         .then(({ item }) => { state.customer = item; renderCart(); })
@@ -1235,7 +1312,7 @@ export default async function posView(ctx) {
       toast("Some items were reduced to the stock available.", "warning", "Stock changed since this order was held");
     }
     if (charge && state.cart.length) {
-      openPayment();
+      openPayConfirm();
     } else {
       toast("Order resumed — it is back in the cart.", "success");
     }
@@ -1244,6 +1321,181 @@ export default async function posView(ctx) {
   /* --------------------------------------------------------------------- */
   /* Payments                                                               */
   /* --------------------------------------------------------------------- */
+  function salePayload(payments, totals) {
+    return {
+      lines: state.cart.map((line) => ({
+        product_id: line.product.id,
+        qty: line.qty,
+        unit_price_cents: line.unitPrice,
+        override_pin: line.overridePin || "",
+        discount_cents: line.discount || 0,
+        note: line.note || "",
+      })),
+      payments: payments.map((entry) => ({
+        method_id: entry.method_id,
+        amount_cents: entry.amount_cents,
+        tendered_cents: entry.tendered_cents,
+        reference: entry.reference,
+      })),
+      customer_id: state.customer?.id || null,
+      discount: state.discount
+        ? (state.discount.code ? { code: state.discount.code } : { type: state.discount.type, value: state.discount.value })
+        : null,
+      tip_cents: state.tip,
+      redeem_points: state.redeem,
+      note: state.note,
+      shift_id: state.shift?.id || null,
+      location_id: state.locationId,
+      register_id: state.registers.find((row) => row.location_id === state.locationId)?.id || null,
+    };
+  }
+
+  async function submitSale({ payments, totals, errorHost, dismiss, submitButton }) {
+    if (submitButton) submitButton.setLoading(true);
+    clear(errorHost);
+    const payload = salePayload(payments, totals);
+    try {
+      const { item } = await post("/sales", payload);
+      dismiss();
+      clearCart();
+      state.lastSale = item;
+      showSuccess(item);
+      await load();
+    } catch (error) {
+      // No connection: keep the sale here and push it once the till is back online.
+      if (error.code === "network" && await offerOfflineSave({
+        path: "/sales",
+        body: payload,
+        label: `Sale · ${money(totals.total)} · ${number(totals.itemCount, 0)} item${totals.itemCount === 1 ? "" : "s"}`,
+      })) {
+        for (const line of state.cart) {
+          const product = state.products.find((row) => row.id === line.product.id);
+          if (product && product.track_stock) {
+            product.stock_qty = Math.max(0, Number(product.stock_qty || 0) - line.qty);
+          }
+        }
+        dismiss();
+        clearCart();
+        renderGrid();
+        showOfflineSale(totals);
+        return;
+      }
+      errorHost.appendChild(alertBox(error.message, "danger"));
+      toast(error.message, "error", "Sale not completed");
+    } finally {
+      if (submitButton) submitButton.setLoading(false);
+    }
+  }
+
+  /* Proceed to pay: confirm the items, the amount due and any change before
+     taking the customer's money. */
+  function openPayConfirm() {
+    if (!state.cart.length) return;
+    const totals = computeTotals();
+    const method = state.methods.find((row) => row.id === state.pay.methodId)
+      || state.methods[0] || null;
+    if (!method) {
+      toast("Add a payment method in Settings first.", "warning");
+      return;
+    }
+    const rawTendered = String(state.pay.tendered ?? "").trim();
+    const enteredCents = rawTendered === ""
+      ? null
+      : Math.max(0, Math.round((Number(rawTendered.replace(/,/g, "")) || 0) * 100));
+    const amountCents = enteredCents === null ? totals.total : enteredCents;
+    const change = Math.max(0, amountCents - totals.total);
+    const short = Math.max(0, totals.total - amountCents);
+    const overNonCash = change > 0 && method.type !== "cash";
+
+    const errorHost = h("div");
+    const itemsHost = h("div", { class: "pay-confirm__items" });
+    for (const line of state.cart) {
+      const lineTotal = Math.round(line.unitPrice * line.qty) - (line.discount || 0);
+      itemsHost.appendChild(h("div", { class: "pay-confirm__item" },
+        h("span", { class: "pay-confirm__qty" }, `${fmtQty(line.qty)}x`),
+        h("span", { class: "grow" }, line.product.name),
+        h("span", { class: "num strong" }, money(lineTotal))));
+    }
+
+    const referenceInput = textInput({ placeholder: `Reference for ${method.name}` });
+    const referenceField = field({
+      label: "Payment reference",
+      control: referenceInput,
+      hint: `${method.name} needs a reference to complete the sale.`,
+    });
+    if (!method.requires_reference) referenceField.classList.add("hidden");
+
+    const summary = h("div", { class: "cart__totals" },
+      rowLine("Subtotal", money(totals.grossSubtotal - totals.lineDiscounts)),
+      totals.discount ? rowLine(state.discount?.label || "Discount", `-${money(totals.discount)}`, "cart__row--save") : null,
+      totals.tax ? rowLine("Tax", money(totals.tax)) : null,
+      totals.service ? rowLine("Service charge", money(totals.service)) : null,
+      totals.tip ? rowLine("Tip", money(totals.tip)) : null,
+      totals.redeemCents ? rowLine(`Loyalty (${totals.pointsRedeemed} pts)`, `-${money(totals.redeemCents)}`, "cart__row--save") : null,
+      totals.rounding ? rowLine("Rounding", money(totals.rounding)) : null,
+      rowLine("Total", money(totals.total), "cart__row--total"),
+      rowLine("Payment", method.name),
+      enteredCents === null
+        ? rowLine("Tendered", "Exact amount")
+        : rowLine("Tendered", money(enteredCents)));
+
+    const outcome = h("div");
+    if (short > 0) {
+      outcome.appendChild(alertBox(
+        `${money(short)} still due — enter the full amount tendered on Current sale, or use Split payment.`,
+        "warning"));
+    } else if (overNonCash) {
+      outcome.appendChild(alertBox(`${method.name} cannot exceed the ${money(totals.total)} total.`, "danger"));
+    } else if (change > 0) {
+      outcome.appendChild(h("div", { class: "change-due" },
+        h("span", {}, "Change due"), h("span", { class: "num strong" }, money(change))));
+    }
+
+    let instance;
+    const payBtn = button("Confirm and pay", { variant: "primary", icon: "check", disabled: short > 0 || overNonCash });
+    payBtn.addEventListener("click", async () => {
+      if (method.requires_reference && !referenceInput.value.trim()) {
+        clear(errorHost);
+        errorHost.appendChild(alertBox(`${method.name} needs a reference.`, "danger"));
+        referenceInput.focus();
+        return;
+      }
+      const payments = [{
+        method_id: method.id,
+        method_name: method.name,
+        amount_cents: amountCents,
+        tendered_cents: amountCents,
+        change_cents: change,
+        reference: referenceInput.value.trim(),
+      }];
+      await submitSale({ payments, totals, errorHost, dismiss: () => instance.close(), submitButton: payBtn });
+    });
+
+    instance = modal({
+      title: "Confirm payment",
+      subtitle: `${number(totals.itemCount, 0)} item${totals.itemCount === 1 ? "" : "s"} · ${money(totals.total)}`,
+      size: "md",
+      body: h("div", { class: "col gap-3" },
+        errorHost,
+        itemsHost,
+        summary,
+        outcome,
+        referenceField),
+      footer: [
+        button("Cancel", { onClick: () => instance.close() }),
+        button("Split payment", {
+          icon: "plus",
+          title: "Split this sale across several payment methods",
+          onClick: () => {
+            instance.close();
+            openPayment();
+          },
+        }),
+        payBtn,
+      ],
+    });
+  }
+
   function openPayment() {
     let totals = computeTotals();
     if (!state.cart.length) return;
@@ -1444,69 +1696,11 @@ export default async function posView(ctx) {
         errorHost.appendChild(alertBox(`Collect ${money(totals.total - paidTotal())} more to complete the sale.`, "danger"));
         return;
       }
-      submit.setLoading(true);
-      clear(errorHost);
-      const salePayload = {
-        lines: state.cart.map((line) => ({
-          product_id: line.product.id,
-          qty: line.qty,
-          unit_price_cents: line.unitPrice,
-          override_pin: line.overridePin || "",
-          discount_cents: line.discount || 0,
-          note: line.note || "",
-        })),
-        payments: payments.map((entry) => ({
-          method_id: entry.method_id,
-          amount_cents: entry.amount_cents,
-          tendered_cents: entry.tendered_cents,
-          reference: entry.reference,
-        })),
-        customer_id: state.customer?.id || null,
-        discount: state.discount
-          ? (state.discount.code ? { code: state.discount.code } : { type: state.discount.type, value: state.discount.type === "percent" ? state.discount.value : state.discount.value })
-          : null,
-        tip_cents: state.tip,
-        redeem_points: state.redeem,
-        note: state.note,
-        shift_id: state.shift?.id || null,
-        location_id: state.locationId,
-        register_id: state.registers.find((row) => row.location_id === state.locationId)?.id || null,
-      };
-      try {
-        const { item } = await post("/sales", salePayload);
-        paymentModal.close();
-        clearCart();
-        state.lastSale = item;
-        showSuccess(item);
-        await load();
-      } catch (error) {
-        // No connection: keep the sale here and push it once the till is back online.
-        if (error.code === "network" && await offerOfflineSave({
-          path: "/sales",
-          body: salePayload,
-          label: `Sale · ${money(totals.total)} · ${number(totals.itemCount, 0)} item${totals.itemCount === 1 ? "" : "s"}`,
-        })) {
-          for (const line of state.cart) {
-            const product = state.products.find((row) => row.id === line.product.id);
-            if (product && product.track_stock) {
-              product.stock_qty = Math.max(0, Number(product.stock_qty || 0) - line.qty);
-            }
-          }
-          paymentModal.close();
-          clearCart();
-          renderGrid();
-          showOfflineSale(totals);
-          return;
-        }
-        errorHost.appendChild(alertBox(error.message, "danger"));
-        toast(error.message, "error", "Sale not completed");
-      } finally {
-        submit.setLoading(false);
-      }
+      await submitSale({ payments, totals, errorHost, dismiss: () => paymentModal.close(), submitButton: submit });
     });
 
     const paymentModal = modal({
-      title: "Take payment",
+      title: "Split payment",
       subtitle: `${number(totals.itemCount, 0)} ${totals.itemCount === 1 ? "item" : "items"} · ${money(totals.total)}`,
       size: "md",
       body: h("div", { class: "col gap-3" },
@@ -1764,7 +1958,7 @@ export default async function posView(ctx) {
     }
     if (e.ctrlKey && e.key === "Enter" && !typing) {
       e.preventDefault();
-      if (state.cart.length) openPayment();
+      if (state.cart.length) openPayConfirm();
     }
     if (e.key === "Escape" && !typing) {
       const search = el.querySelector("[data-pos-search]");
