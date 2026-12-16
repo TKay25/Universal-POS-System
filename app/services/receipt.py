@@ -587,7 +587,10 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         "if(!silent&&localStorage.getItem('pos.printHelpDismissed')!=='1'"
         "&&window.opener&&window.opener.__posReceiptPrintTip)"
         "window.opener.__posReceiptPrintTip();}catch(e){}"
-        "setTimeout(function(){try{window.close()}catch(e){}},600);"
+        # Close only after a preview dialog has been dismissed: in direct-print
+        # mode print() returns before spooling finishes, and closing that soon
+        # cancels the job so nothing reaches the printer.
+        "if(!silent)setTimeout(function(){try{window.close()}catch(e){}},400);"
         "},60)})</script>"
     ) if auto_print else ""
     return f"""<!doctype html>

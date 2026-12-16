@@ -408,6 +408,21 @@ def test_receipt_a4_paper_uses_the_a4_layout(client, owner):
     assert "roll-page-size" not in body  # A4 keeps its own fixed page
 
 
+def test_receipt_auto_print_only_closes_after_a_preview_dialog(client, owner):
+    headers = owner["headers"]
+    product_id = create_product(client, headers)
+    method = bootstrap(client)["payment_methods"][0]
+    sale = checkout(client, headers, product_id, method["id"], 1000).get_json()["item"]
+
+    plain = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "window.print()" not in plain
+    auto = client.get(f"/api/sales/{sale['id']}/receipt?auto_print=1").data.decode("utf-8")
+    assert "window.print()" in auto
+    # Direct printing returns from print() before spooling finishes, so the
+    # receipt window must stay open unless a preview dialog was dismissed.
+    assert "if(!silent)setTimeout(function(){try{window.close()" in auto
+
+
 # --------------------------------------------------------------------------- #
 # Configuration
 # --------------------------------------------------------------------------- #
