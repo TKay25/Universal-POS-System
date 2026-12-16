@@ -314,6 +314,22 @@ def test_receipt_omits_email_and_zero_tax_and_marks_qty(client, owner):
     assert "+263 24 270 0000" in body
     assert "Tax (" not in body  # a zero tax line is dropped entirely
     assert ">1x<" in body  # quantities read "1x"
+    # The cashier appears by first name only, never the full name.
+    assert "<td>Served by</td><td>Test</td>" in body
+    assert "Test Owner" not in body
+
+    client.patch(
+        "/api/company/modules/receipts",
+        json={"config": {"show_cashier": False}},
+        headers=headers,
+    )
+    hidden_cashier = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
+    assert "Served by" not in hidden_cashier
+    client.patch(
+        "/api/company/modules/receipts",
+        json={"config": {"show_cashier": True}},
+        headers=headers,
+    )
 
     tax = client.post(
         "/api/company/taxes",

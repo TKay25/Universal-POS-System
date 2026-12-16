@@ -109,6 +109,14 @@ def _e(value) -> str:
     return html.escape(str(value if value is not None else ""))
 
 
+def _cashier_name(user) -> str:
+    """First name only for customer slips, never the full legal name."""
+    if user is None:
+        return "—"
+    parts = [part for part in str(user.full_name or "").split() if part]
+    return parts[0] if parts else "—"
+
+
 def _dt(value: datetime | None, company=None) -> str:
     if not value:
         return ""
@@ -331,9 +339,10 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
     meta_rows = [
         ("Receipt", sale.number),
         ("Date", _dt(sale.created_at, company)),
-        ("Served by", sale.user.full_name if sale.user else "—"),
-        ("Register", sale.register.name if sale.register else "—"),
     ]
+    if show_cashier:
+        meta_rows.append(("Served by", _cashier_name(sale.user)))
+    meta_rows.append(("Register", sale.register.name if sale.register else "—"))
     if location_line:
         meta_rows.append(("Location", location_line))
     if sale.customer:
