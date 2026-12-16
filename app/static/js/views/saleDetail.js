@@ -6,7 +6,6 @@ import { money, qty as fmtQty, dateTime } from "../core/fmt.js";
 import { hasPerm, moduleConfig, setting } from "../core/store.js";
 import { get, post } from "../core/http.js";
 import { announceCatalogChange } from "../core/events.js";
-import { maybeShowDirectPrintTip } from "../core/print.js";
 import {
   drawer, button, iconButton, statusBadge, table, kvList, modal, field, textarea, switchControl,
   select, toast, badge, alertBox, confirmDialog, moneyInput,
@@ -15,7 +14,6 @@ import {
 export function printReceipt(saleId) {
   /* Receipts print from their own top-level window: printing an iframe drops
      the @page 58mm paper rules, which cuts the right side off on thermal rolls. */
-  window.__posReceiptPrintTip = maybeShowDirectPrintTip;
   const win = window.open(`/api/sales/${saleId}/receipt?auto_print=1`, "_blank", "width=440,height=800");
   if (!win) toast("Allow pop-ups to print receipts.", "warning");
 }

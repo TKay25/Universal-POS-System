@@ -579,19 +579,11 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 
     title = f"{logotype} · {sale.number}"
     # Printed from its own top-level window (not an iframe) so the @page 58mm
-    # rules are honoured; closes itself once the print dialog/spool finishes.
+    # rules are honoured. The window is left open after printing: closing it
+    # can cancel the print job before the spooler has the receipt.
     auto = (
-        "<script>window.addEventListener('load',function(){setTimeout(function(){"
-        "var t=Date.now();window.print();var silent=Date.now()-t<1200;"
-        "try{localStorage.setItem('pos.printMode',silent?'direct':'preview');"
-        "if(!silent&&localStorage.getItem('pos.printHelpDismissed')!=='1'"
-        "&&window.opener&&window.opener.__posReceiptPrintTip)"
-        "window.opener.__posReceiptPrintTip();}catch(e){}"
-        # Close only after a preview dialog has been dismissed: in direct-print
-        # mode print() returns before spooling finishes, and closing that soon
-        # cancels the job so nothing reaches the printer.
-        "if(!silent)setTimeout(function(){try{window.close()}catch(e){}},400);"
-        "},60)})</script>"
+        "<script>window.addEventListener('load',function(){"
+        "setTimeout(function(){window.print()},60)})</script>"
     ) if auto_print else ""
     return f"""<!doctype html>
 <html lang="en">
