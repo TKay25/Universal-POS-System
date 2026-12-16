@@ -1778,10 +1778,10 @@ export default async function posView(ctx) {
         h("div", { class: "sale-receipt__paper" }, frame)),
       footer: [
         button("Close", { onClick: () => instance.close() }),
-        button("Print receipt", { variant: "primary", icon: "print", onClick: () => printReceipt(sale.id) }),
+        button("Print receipt", { variant: "primary", icon: "print", onClick: () => printReceipt(sale.id, { frame }) }),
       ],
     });
-    if (AUTO_PRINT()) printReceipt(sale.id);
+    if (AUTO_PRINT()) printReceipt(sale.id, { frame });
     const openedDrawer = (sale.payments || []).some((payment) => payment.opens_drawer);
     if (openedDrawer) {
       window.dispatchEvent(new CustomEvent("pos:drawer-open", { detail: { saleId: sale.id } }));

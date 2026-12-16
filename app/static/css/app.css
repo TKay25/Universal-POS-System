@@ -1306,6 +1306,9 @@ html[data-overlay] .auth { overflow: hidden; }
 }
 .sale-receipt__frame { display: block; width: 100%; height: 360px; border: none; background: #f4f4f6; }
 
+.print-steps { margin: 0; padding-left: 18px; list-style: decimal; display: grid; gap: 6px; font-size: calc(var(--type-scale, 1) * 12.5px); line-height: 1.45; }
+.print-steps li::marker { color: var(--primary); font-weight: 700; }
+
 .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: calc(var(--space-scale, 1) * 8px); }
 .pay-method {
   display: flex; align-items: center; gap: calc(var(--space-scale, 1) * 8px);
