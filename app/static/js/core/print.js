@@ -33,12 +33,23 @@ function printWindow(win) {
   return silent;
 }
 
-function printLoadedFrame(frame) {
+function readyReceipt(frame) {
   try {
     const doc = frame.contentDocument;
     const win = frame.contentWindow;
-    if (!doc || !win || doc.readyState !== "complete" || !doc.querySelector(".sheet")) return null;
-    return { ok: true, silent: printWindow(win) };
+    if (!doc || !win) return null;
+    if (win.location.href === "about:blank") return null;
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
+function printLoadedFrame(frame) {
+  const doc = readyReceipt(frame);
+  if (!doc || doc.readyState !== "complete" || !doc.querySelector(".sheet")) return null;
+  try {
+    return { ok: true, silent: printWindow(frame.contentWindow) };
   } catch {
     return null;
   }
@@ -47,8 +58,11 @@ function printLoadedFrame(frame) {
 function printHiddenFrame(url) {
   return new Promise((resolve) => {
     let settled = false;
+    let poll = null;
+    let timeout = null;
     const frame = h("iframe", {
       class: "print-frame",
+      src: url,
       style: {
         position: "fixed", left: "-10000px", top: "0", width: "420px", height: "640px", border: "0",
       },
@@ -57,29 +71,35 @@ function printHiddenFrame(url) {
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearInterval(poll);
+      clearTimeout(timeout);
       resolve(result);
       setTimeout(() => frame.remove(), 500);
     };
-    const timer = setTimeout(() => finish({ ok: false, silent: false }), 15000);
-    frame.addEventListener("load", () => {
-      setTimeout(() => {
-        try {
-          const doc = frame.contentDocument;
-          const win = frame.contentWindow;
-          if (!doc || !win || !doc.querySelector(".sheet")) {
-            finish({ ok: false, silent: false });
-            return;
-          }
-          finish({ ok: true, silent: printWindow(win) });
-        } catch {
+    /* A new frame can fire load for its empty starting document while the
+       receipt is still on its way, so keep checking until the receipt markup
+       has actually arrived instead of failing on that first event. */
+    const tryPrint = () => {
+      if (settled) return;
+      const doc = readyReceipt(frame);
+      if (!doc) return;
+      if (doc.readyState !== "complete" || !doc.querySelector(".sheet")) {
+        if (doc.readyState === "complete" && doc.contentType && doc.contentType !== "text/html") {
           finish({ ok: false, silent: false });
         }
-      }, 80);
-    });
+        return;
+      }
+      try {
+        finish({ ok: true, silent: printWindow(frame.contentWindow) });
+      } catch {
+        finish({ ok: false, silent: false });
+      }
+    };
+    frame.addEventListener("load", tryPrint);
     frame.addEventListener("error", () => finish({ ok: false, silent: false }));
     document.body.appendChild(frame);
-    frame.src = url;
+    poll = setInterval(tryPrint, 120);
+    timeout = setTimeout(() => finish({ ok: false, silent: false }), 12000);
   });
 }
 
