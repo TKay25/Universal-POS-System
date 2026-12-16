@@ -1746,6 +1746,23 @@ export default async function posView(ctx) {
       title: `Receipt ${sale.number}`,
       src: `/api/sales/${sale.id}/receipt?t=${Date.now()}`,
     });
+    /* Let the receipt show at full length so the modal body is what scrolls
+       when the modal hits its max height, instead of a nested iframe scroll. */
+    const fitFrame = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc) return;
+        const height = Math.max(
+          doc.documentElement?.scrollHeight || 0,
+          doc.body?.scrollHeight || 0,
+        );
+        if (height > 0) frame.style.height = `${height + 2}px`;
+      } catch { /* cross-origin or not ready: keep the default height */ }
+    };
+    frame.addEventListener("load", () => {
+      fitFrame();
+      setTimeout(fitFrame, 120);
+    });
     instance = modal({
       title: "Sale complete",
       subtitle: `${sale.number} · ${sale.customer || "Walk-in"}`,

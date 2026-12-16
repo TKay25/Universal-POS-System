@@ -1304,7 +1304,7 @@ html[data-overlay] .auth { overflow: hidden; }
 .sale-receipt__paper {
   border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #f4f4f6;
 }
-.sale-receipt__frame { display: block; width: 100%; height: min(52vh, 460px); border: none; background: #f4f4f6; }
+.sale-receipt__frame { display: block; width: 100%; height: 360px; border: none; background: #f4f4f6; }
 
 .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: calc(var(--space-scale, 1) * 8px); }
 .pay-method {
