@@ -134,36 +134,38 @@ TEMPLATE_CSS = {
     .brand { text-align: center; margin-bottom: 8px; }
     .brand img { max-width: 46mm; max-height: 18mm; object-fit: contain; }
     .brand h1 { font-size: 16px; margin: 4px 0 2px; letter-spacing: .06em; text-transform: uppercase; }
-    .brand p { margin: 1px 0; font-size: 10.5px; color: #333; }
-    .rule { border-top: 1px dashed #444; margin: 8px 0; }
+    .brand p { margin: 1px 0; font-size: 10.5px; color: #000; }
+    .rule { border-top: 1px dashed #000; margin: 8px 0; }
     .meta { display: flex; justify-content: space-between; font-size: 10.5px; gap: 8px; }
     .meta table { border-collapse: collapse; font-size: 10.5px; }
     .meta td { padding: 0 0 1px; vertical-align: top; }
-    .meta td:first-child { color: #444; padding-right: 6px; white-space: nowrap; }
+    .meta td:first-child { color: #000; padding-right: 6px; white-space: nowrap; }
     table.items { width: 100%; border-collapse: collapse; font-size: 10.8px; }
     table.items th { text-align: left; font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 3px; }
     table.items th.num, table.items td.num { text-align: right; }
     table.items th:first-child, table.items td:first-child { white-space: nowrap; padding-right: 6px; }
     table.items td { padding: 3px 0; vertical-align: top; border-bottom: 1px dotted #ccc; }
     .item-name { font-weight: 600; }
-    .item-note { font-size: 9.5px; color: #555; font-style: italic; }
+    .item-note { font-size: 9.5px; color: #000; font-style: italic; }
     .totals { margin-top: 8px; width: 100%; border-collapse: collapse; font-size: 11px; }
     .totals td { padding: 1.5px 0; }
     .totals td.num { text-align: right; white-space: nowrap; }
     .totals tr.grand td { font-size: 15px; font-weight: 700; border-top: 1px solid #111; padding-top: 5px; }
-    .totals tr.saving td { color: #0f7b3f; }
+    .totals tr.saving td { color: #000; font-weight: 600; }
     .pay { margin-top: 6px; font-size: 10.5px; }
     .pay .row { display: flex; justify-content: space-between; }
     .code { text-align: center; margin-top: 10px; }
     .code svg { max-width: 100%; height: auto; }
     .code .num { font-size: 10px; letter-spacing: .18em; margin-top: 2px; }
-    .foot { text-align: center; font-size: 10px; color: #333; margin-top: 10px; white-space: pre-line; }
-    .terms { font-size: 9px; color: #666; margin-top: 6px; text-align: center; white-space: pre-line; }
+    .foot { text-align: center; font-size: 10px; color: #000; margin-top: 10px; white-space: pre-line; }
+    .terms { font-size: 9px; color: #000; margin-top: 6px; text-align: center; white-space: pre-line; }
     .flag { display: inline-block; border: 1px solid #111; padding: 1px 8px; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; margin: 6px auto; }
     .center { text-align: center; }
     @media print {
         body { background: #fff; }
-        .sheet { width: auto; margin: 0; box-shadow: none; padding: 0 2mm; }
+        /* Thermal printers have an unprintable edge: centre a 72mm column on the roll. */
+        .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; }
+        .sheet, .sheet * { color: #000 !important; }
         @page { size: 80mm auto; margin: 0; }
     }
     """,
@@ -213,68 +215,71 @@ TEMPLATE_CSS = {
     .sheet { width: 80mm; margin: 12px auto; background: #fff; padding: 7mm 6mm; font-size: 12px; box-shadow: 0 10px 30px rgba(15,23,42,.12); }
     .brand { text-align: center; }
     .brand h1 { font-size: 15px; margin: 0 0 2px; letter-spacing: .14em; text-transform: uppercase; }
-    .brand p { margin: 0; font-size: 10px; color: #555; }
+    .brand p { margin: 0; font-size: 10px; color: #000; }
     .brand img { max-width: 40mm; max-height: 16mm; object-fit: contain; }
-    .rule { height: 1px; background: #111; margin: 10px 0; opacity: .18; }
-    .meta { font-size: 10.5px; color: #444; }
+    .rule { height: 1px; background: #111; margin: 10px 0; opacity: .4; }
+    .meta { font-size: 10.5px; color: #000; }
     .meta .row { display: flex; justify-content: space-between; }
     table.items { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
     table.items td { padding: 4px 0; border-bottom: 1px solid #eee; vertical-align: top; }
     table.items td.num { text-align: right; white-space: nowrap; }
     table.items td:first-child { white-space: nowrap; padding-right: 6px; }
     .item-name { font-weight: 600; }
-    .item-note { font-size: 9.5px; color: #666; }
+    .item-note { font-size: 9.5px; color: #000; }
     .totals { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11.5px; }
     .totals td.num { text-align: right; }
     .totals tr.grand td { font-size: 15px; font-weight: 700; padding-top: 6px; }
-    .totals tr.saving td { color: #0f7b3f; }
-    .pay { margin-top: 8px; font-size: 10.5px; color: #333; }
+    .totals tr.saving td { color: #000; font-weight: 600; }
+    .pay { margin-top: 8px; font-size: 10.5px; color: #000; }
     .code { text-align: center; margin-top: 12px; }
-    .foot { text-align: center; font-size: 10px; color: #555; margin-top: 10px; white-space: pre-line; }
-    .terms { font-size: 9px; color: #888; text-align: center; margin-top: 6px; white-space: pre-line; }
+    .foot { text-align: center; font-size: 10px; color: #000; margin-top: 10px; white-space: pre-line; }
+    .terms { font-size: 9px; color: #000; text-align: center; margin-top: 6px; white-space: pre-line; }
     .flag { display: block; text-align: center; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; margin: 8px 0; }
-    @media print { body { background: #fff; } .sheet { margin: 0; box-shadow: none; padding: 0 2mm; } @page { size: 80mm auto; margin: 0; } }
+    @media print { body { background: #fff; } .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; } .sheet, .sheet * { color: #000 !important; } @page { size: 80mm auto; margin: 0; } }
     """,
 }
 
 
-# 58mm rolls are about 48mm of printable width (roughly 30 small monospace
-# characters). Appended after the template so these rules win; the unit-price
-# column is hidden so item names get the room and nothing overflows the paper.
+# 58mm rolls have about 48mm of printable width (roughly 30 small monospace
+# characters); 80mm rolls have about 72mm. Appended after the template so these
+# rules win; the unit-price column is hidden so item names get the room and
+# nothing overflows the paper.
 NARROW_CSS = """
 /* ---- 58mm paper ---- */
-.sheet { width: 58mm; min-height: 60mm; padding: 4mm 3mm 6mm; font-size: 9.6px; line-height: 1.4; }
+.sheet { width: 58mm; min-height: 60mm; padding: 4mm 5mm 6mm; font-size: 9.8px; line-height: 1.42; }
 .brand { margin-bottom: 6px; }
 .brand img { max-width: 30mm; max-height: 13mm; }
-.brand h1 { font-size: 13px; letter-spacing: .04em; }
-.brand p { font-size: 8.6px; }
-.rule { margin: 5px 0; }
-.meta, .meta table { font-size: 8.6px; }
+.brand h1 { font-size: 13.5px; letter-spacing: .04em; }
+.brand p { font-size: 9.4px; }
+.rule { margin: 5px 0; border-top-color: #000; }
+.meta, .meta table { font-size: 9.4px; }
 .meta { gap: 4px; }
 .meta table { width: 100%; }
 .meta td { padding: 0 0 1px; }
-.meta td:first-child { padding-right: 4px; }
+.meta td:first-child { padding-right: 4px; font-weight: 600; }
 .meta td:last-child { text-align: right; overflow-wrap: anywhere; }
-table.items { font-size: 9.2px; table-layout: fixed; }
-table.items th { font-size: 8px; letter-spacing: .02em; padding-bottom: 2px; }
+table.items { font-size: 9.4px; table-layout: fixed; }
+table.items th { font-size: 8.6px; letter-spacing: .02em; padding-bottom: 2px; }
 table.items td { padding: 2px 0; }
 table.items th.col-price, table.items td.col-price { display: none; }
 table.items th:first-child, table.items td:first-child { width: 26px; padding-right: 6px; }
-table.items th:last-child, table.items td:last-child { width: 58px; white-space: nowrap; }
+table.items th:last-child, table.items td:last-child { width: 60px; white-space: nowrap; }
 .item-name { font-weight: 600; overflow-wrap: anywhere; }
-.item-note { font-size: 8.2px; }
-.totals { font-size: 9.4px; margin-top: 6px; }
+.item-note { font-size: 8.8px; }
+.totals { font-size: 9.6px; margin-top: 6px; }
 .totals tr.grand td { font-size: 12.5px; padding-top: 4px; }
-.pay { font-size: 9px; margin-top: 5px; }
+.pay { font-size: 9.2px; margin-top: 5px; }
 .pay .row { gap: 6px; }
 .code { margin-top: 8px; }
 .code svg { max-width: 100%; height: auto; }
-.code .num { font-size: 8.4px; letter-spacing: .1em; }
-.foot { font-size: 8.8px; margin-top: 8px; overflow-wrap: anywhere; }
-.terms { font-size: 8px; overflow-wrap: anywhere; }
-.flag { font-size: 8.8px; padding: 1px 6px; letter-spacing: .14em; }
+.code .num { font-size: 8.8px; letter-spacing: .1em; }
+.foot { font-size: 9.2px; margin-top: 8px; overflow-wrap: anywhere; }
+.terms { font-size: 8.6px; overflow-wrap: anywhere; }
+.flag { font-size: 9px; padding: 1px 6px; letter-spacing: .14em; }
 @media print {
-  .sheet { width: auto; margin: 0; box-shadow: none; padding: 0 2.2mm; }
+  /* 48mm printable column centred on the 58mm page so the printer's edge never clips it. */
+  .sheet { width: 48mm; margin: 0 auto; box-shadow: none; padding: 0; }
+  .sheet, .sheet * { color: #000 !important; }
   @page { size: 58mm auto; margin: 0; }
 }
 """

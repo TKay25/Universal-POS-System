@@ -360,6 +360,8 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
     assert "width: 58mm" in body
     assert "size: 58mm auto" in body
     assert "size: 80mm auto" not in body
+    assert "width: 48mm" in body  # 48mm printable column centred on the 58mm page
+    assert ".sheet, .sheet * { color: #000 !important; }" in body  # solid black on thermal print
     assert "col-price" in body  # the unit-price column is hidden on narrow rolls
     barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', body)
     assert barcode is not None
@@ -380,6 +382,7 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
     assert "width: 80mm" in wide
     assert "size: 80mm auto" in wide
     assert "size: 58mm auto" not in wide
+    assert "width: 72mm" in wide  # 72mm printable column centred on the 80mm page
     wide_barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', wide)
     assert wide_barcode is not None and float(wide_barcode.group(1)) > narrow_width
 

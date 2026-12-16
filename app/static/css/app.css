@@ -1293,6 +1293,19 @@ html[data-overlay] .auth { overflow: hidden; }
 .pay-confirm__item { display: flex; align-items: baseline; gap: 8px; font-size: calc(var(--type-scale, 1) * 12.8px); }
 .pay-confirm__qty { font-weight: 650; color: var(--text-2); min-width: 26px; font-variant-numeric: tabular-nums; }
 
+/* Sale complete receipt preview */
+.sale-receipt { display: flex; flex-direction: column; gap: 10px; }
+.sale-receipt__head { display: flex; align-items: center; gap: 10px; }
+.sale-receipt__check {
+  width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--success-soft); color: var(--success);
+}
+.sale-receipt__check svg { width: 20px; height: 20px; }
+.sale-receipt__paper {
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #f4f4f6;
+}
+.sale-receipt__frame { display: block; width: 100%; height: min(52vh, 460px); border: none; background: #f4f4f6; }
+
 .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: calc(var(--space-scale, 1) * 8px); }
 .pay-method {
   display: flex; align-items: center; gap: calc(var(--space-scale, 1) * 8px);

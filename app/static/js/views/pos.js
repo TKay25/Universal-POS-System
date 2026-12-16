@@ -1739,18 +1739,29 @@ export default async function posView(ctx) {
   }
 
   function showSuccess(sale) {
-    const instance = modal({
+    let instance;
+    const paymentText = (sale.payments || []).map((payment) => payment.method_name).join(" + ") || "Paid";
+    const frame = h("iframe", {
+      class: "sale-receipt__frame",
+      title: `Receipt ${sale.number}`,
+      src: `/api/sales/${sale.id}/receipt?t=${Date.now()}`,
+    });
+    instance = modal({
       title: "Sale complete",
       subtitle: `${sale.number} · ${sale.customer || "Walk-in"}`,
       size: "sm",
-      body: h("div", { class: "col gap-3 center" },
-        h("div", { class: "module-card__icon", style: { margin: "0 auto", width: "46px", height: "46px", background: "var(--success-soft)", color: "var(--success)" } }, icon("check")),
-        h("div", { class: "kpi__value" }, money(sale.total_cents)),
-        sale.change_cents ? h("div", { class: "change-due" }, h("span", {}, "Change due"), h("span", { class: "num" }, money(sale.change_cents))) : null,
-        h("div", { class: "small dim" }, `${number(sale.item_count, 0)} items · ${sale.payments.map((p) => p.method_name).join(" + ")}`)),
+      body: h("div", { class: "sale-receipt" },
+        h("div", { class: "sale-receipt__head" },
+          h("span", { class: "sale-receipt__check" }, icon("check")),
+          h("div", { class: "grow" },
+            h("div", { class: "strong" }, money(sale.total_cents)),
+            h("div", { class: "tiny dim" },
+              `${number(sale.item_count, 0)} item${sale.item_count === 1 ? "" : "s"} · ${paymentText}`
+              + (sale.change_cents ? ` · Change ${money(sale.change_cents)}` : "")))),
+        h("div", { class: "sale-receipt__paper" }, frame)),
       footer: [
-        button("Receipt", { icon: "print", onClick: () => printReceipt(sale.id) }),
-        button("New sale", { variant: "primary", icon: "plus", onClick: () => instance.close() }),
+        button("Close", { onClick: () => instance.close() }),
+        button("Print receipt", { variant: "primary", icon: "print", onClick: () => printReceipt(sale.id) }),
       ],
     });
     if (AUTO_PRINT()) printReceipt(sale.id);
