@@ -1277,6 +1277,9 @@ html[data-overlay] .auth { overflow: hidden; }
 .cart__methods { grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px; }
 .cart__methods .pay-method { padding: 7px 9px; font-size: calc(var(--type-scale, 1) * 11.8px); border-radius: 9px; gap: 6px; }
 .cart__methods .pay-method svg { width: 14px; height: 14px; }
+.cart__methods .pay-method--layby { border-style: dashed; background: transparent; color: var(--text-2); }
+.cart__methods .pay-method--layby:hover { border-color: var(--primary); color: var(--primary); background: var(--surface); }
+.cart__methods .pay-method--layby:disabled { opacity: .5; cursor: not-allowed; }
 .cart__pay-tender .field { gap: 4px; }
 .cart__pay-tender .field__label { font-size: calc(var(--type-scale, 1) * 11.2px); }
 .cart__pay-tender .input { height: 38px; }

@@ -781,25 +781,21 @@ export default async function posView(ctx) {
     if (state.modules.loyalty && state.customer) {
       actions.appendChild(button("Points", { size: "sm", icon: "star", variant: state.redeem ? "soft" : "", onClick: openRedeemModal }));
     }
-    if (state.modules.layby && state.cart.length) {
-      actions.appendChild(button("Lay-by", { size: "sm", icon: "wallet", onClick: openLaybyModal }));
-    }
-    foot.appendChild(actions);
+    if (actions.childNodes.length) foot.appendChild(actions);
 
     /* payment choices live on the sale panel: pick how they are paying and
        type what they handed over; Proceed to pay shows the confirmation. */
     if (state.methods.length) {
       const selectedMethod = () => state.methods.find((row) => row.id === state.pay.methodId) || state.methods[0] || null;
-      const tendered = moneyInput({ value: state.pay.tendered || "", placeholder: "Leave blank for exact" });
+      const tendered = moneyInput({ value: state.pay.tendered || "", placeholder: "0.00" });
       const payHint = h("div", { class: "cart__pay-hint" });
-      const quickCash = h("div", { class: "quick-cash" });
       const updatePayHint = () => {
         const method = selectedMethod();
         const raw = String(tendered.value || "").trim();
         const cents = Math.max(0, Math.round((Number(raw.replace(/,/g, "")) || 0) * 100));
         const change = cents - totals.total;
         if (!raw) {
-          payHint.textContent = "Leave blank to charge the exact total.";
+          payHint.textContent = "";
           payHint.className = "cart__pay-hint";
         } else if (change > 0 && method && method.type !== "cash") {
           payHint.textContent = `${method.name} cannot exceed ${money(totals.total)}.`;
@@ -818,10 +814,9 @@ export default async function posView(ctx) {
       const methods = h("div", { class: "pay-grid cart__methods" });
       const syncMethods = () => {
         const active = selectedMethod();
-        methods.querySelectorAll(".pay-method").forEach((node, index) => {
-          node.classList.toggle("is-active", state.methods[index]?.id === active?.id);
+        methods.querySelectorAll(".pay-method[data-method-id]").forEach((node) => {
+          node.classList.toggle("is-active", Number(node.dataset.methodId) === active?.id);
         });
-        quickCash.classList.toggle("hidden", active?.type !== "cash");
         updatePayHint();
       };
       for (const method of state.methods) {
@@ -829,21 +824,21 @@ export default async function posView(ctx) {
           class: `pay-method${selectedMethod()?.id === method.id ? " is-active" : ""}`,
           type: "button",
           title: `Pay by ${method.name}`,
+          dataset: { methodId: method.id },
           onClick: () => {
             state.pay.methodId = method.id;
             syncMethods();
           },
         }, icon(method.icon || "cash"), h("span", {}, method.name)));
       }
-      for (const amount of ((state.config.pos || {}).quick_cash || [])) {
-        quickCash.appendChild(h("button", {
+      if (state.modules.layby) {
+        methods.appendChild(h("button", {
+          class: "pay-method pay-method--layby",
           type: "button",
-          onClick: () => {
-            tendered.value = (Number(amount) / 100).toFixed(2);
-            state.pay.tendered = tendered.value;
-            updatePayHint();
-          },
-        }, money(Number(amount))));
+          title: "Lay-by purchase: reserve this order on a deposit",
+          disabled: !state.cart.length,
+          onClick: openLaybyModal,
+        }, icon("wallet"), h("span", {}, "Lay-by")));
       }
       tendered.addEventListener("input", () => {
         state.pay.tendered = tendered.value;
@@ -853,10 +848,8 @@ export default async function posView(ctx) {
         h("div", { class: "cart__pay-label" }, "Payment method"),
         methods,
         h("div", { class: "cart__pay-tender" }, field({ label: "Amount tendered", control: tendered })),
-        payHint,
-        quickCash));
+        payHint));
       updatePayHint();
-      quickCash.classList.toggle("hidden", selectedMethod()?.type !== "cash");
     }
 
     const payRow = h("div", { class: "flex gap-2 mt-3" });
@@ -1483,6 +1476,14 @@ export default async function posView(ctx) {
         referenceField),
       footer: [
         button("Cancel", { onClick: () => instance.close() }),
+        state.modules.layby ? button("Lay-by", {
+          icon: "wallet",
+          title: "Reserve this order on a lay-by deposit instead",
+          onClick: () => {
+            instance.close();
+            openLaybyModal();
+          },
+        }) : null,
         button("Split payment", {
           icon: "plus",
           title: "Split this sale across several payment methods",
@@ -1492,7 +1493,7 @@ export default async function posView(ctx) {
           },
         }),
         payBtn,
-      ],
+      ].filter(Boolean),
     });
   }
 
