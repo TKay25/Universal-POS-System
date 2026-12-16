@@ -166,7 +166,8 @@ TEMPLATE_CSS = {
         /* Thermal printers have an unprintable edge: centre a 72mm column on the roll. */
         .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; }
         .sheet, .sheet * { color: #000 !important; }
-        @page { size: 80mm auto; margin: 0; }
+        /* Fallback only: the page script replaces this with the exact receipt height. */
+        @page { size: 80mm 200mm; margin: 0; }
     }
     """,
     "a4": """
@@ -235,7 +236,7 @@ TEMPLATE_CSS = {
     .foot { text-align: center; font-size: 10px; color: #000; margin-top: 10px; white-space: pre-line; }
     .terms { font-size: 9px; color: #000; text-align: center; margin-top: 6px; white-space: pre-line; }
     .flag { display: block; text-align: center; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; margin: 8px 0; }
-    @media print { body { background: #fff; } .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; } .sheet, .sheet * { color: #000 !important; } @page { size: 80mm auto; margin: 0; } }
+    @media print { body { background: #fff; } .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; } .sheet, .sheet * { color: #000 !important; } @page { size: 80mm 200mm; margin: 0; } }
     """,
 }
 
@@ -277,10 +278,12 @@ table.items th:last-child, table.items td:last-child { width: 60px; white-space:
 .terms { font-size: 8.6px; overflow-wrap: anywhere; }
 .flag { font-size: 9px; padding: 1px 6px; letter-spacing: .14em; }
 @media print {
-  /* 48mm printable column centred on the 58mm page so the printer's edge never clips it. */
-  .sheet { width: 48mm; margin: 0 auto; box-shadow: none; padding: 0; }
+  /* 44mm column centred on the 58mm page: stays inside the ~48mm print head
+     even when the printer's dot origin is offset from the paper edge. */
+  .sheet { width: 44mm; margin: 0 auto; box-shadow: none; padding: 0; }
   .sheet, .sheet * { color: #000 !important; }
-  @page { size: 58mm auto; margin: 0; }
+  /* Fallback only: the page script replaces this with the exact receipt height. */
+  @page { size: 58mm 200mm; margin: 0; }
 }
 """
 
@@ -295,9 +298,38 @@ def _template_css(template: str, paper: str) -> str:
     css = TEMPLATE_CSS[template]
     if paper == "58mm" and template != "a4":
         # Retarget the base page rule, then layer the compact layout on top.
-        css = css.replace("@page { size: 80mm auto; margin: 0; }", "@page { size: 58mm auto; margin: 0; }")
+        css = css.replace("@page { size: 80mm 200mm; margin: 0; }", "@page { size: 58mm 200mm; margin: 0; }")
         css += NARROW_CSS
     return css
+
+
+def _page_size_script(paper: str, template: str) -> str:
+    """Size the printed page to the roll and the receipt's own length.
+
+    Chrome drops ``@page { size: 58mm auto }`` (``auto`` is not valid next to a
+    length) and falls back to A4/Letter, which is why thermal receipts printed
+    clipped. Measure the receipt at the printed column width and declare an
+    exact ``@page { size: <roll> <height> }`` before printing instead.
+    """
+    if paper == "A4" or template == "a4":
+        return ""
+    roll = "58mm" if paper == "58mm" else "80mm"
+    column = "44mm" if paper == "58mm" else "72mm"
+    return (
+        "<script>(function(){function sizePage(){"
+        'var sheet=document.querySelector(".sheet");if(!sheet)return;'
+        "var probe=sheet.cloneNode(true);"
+        'probe.setAttribute("aria-hidden","true");'
+        'probe.style.cssText="position:absolute;left:-9999px;top:0;visibility:hidden;'
+        f'width:{column};min-height:0;margin:0;padding:0;box-shadow:none;";'
+        "document.body.appendChild(probe);"
+        "var px=probe.getBoundingClientRect().height;probe.remove();"
+        "var mm=Math.ceil(px*25.4/96)+4;"
+        'var st=document.getElementById("roll-page-size");'
+        'if(!st){st=document.createElement("style");st.id="roll-page-size";document.head.appendChild(st);}'
+        f"st.textContent='@page {{ size: {roll} ' + mm + 'mm; margin: 0; }}';"
+        "}sizePage();window.addEventListener('load',sizePage);})();</script>"
+    )
 
 
 def _tax_breakdown(items) -> "OrderedDict[str, int]":
@@ -546,7 +578,18 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         """
 
     title = f"{logotype} · {sale.number}"
-    auto = "<script>window.addEventListener('load',function(){window.print()})</script>" if auto_print else ""
+    # Printed from its own top-level window (not an iframe) so the @page 58mm
+    # rules are honoured; closes itself once the print dialog/spool finishes.
+    auto = (
+        "<script>window.addEventListener('load',function(){setTimeout(function(){"
+        "var t=Date.now();window.print();var silent=Date.now()-t<1200;"
+        "try{localStorage.setItem('pos.printMode',silent?'direct':'preview');"
+        "if(!silent&&localStorage.getItem('pos.printHelpDismissed')!=='1'"
+        "&&window.opener&&window.opener.__posReceiptPrintTip)"
+        "window.opener.__posReceiptPrintTip();}catch(e){}"
+        "setTimeout(function(){try{window.close()}catch(e){}},600);"
+        "},60)})</script>"
+    ) if auto_print else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -557,6 +600,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 </head>
 <body>
 {layout}
+{_page_size_script(paper, template)}
 {auto}
 </body>
 </html>"""
@@ -661,4 +705,4 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
   <div class="foot">{_e(footer_note)}</div>
   {f'<div class="terms">{_e(terms)}</div>' if terms else ''}
   <div class="terms">Goods remain the property of {_e(logotype)} until this lay-by is paid in full.</div>
-</div></body></html>"""
+</div>{_page_size_script(paper, template)}</body></html>"""
