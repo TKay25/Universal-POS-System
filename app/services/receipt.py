@@ -166,8 +166,7 @@ TEMPLATE_CSS = {
         /* Thermal printers have an unprintable edge: centre a 72mm column on the roll. */
         .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; }
         .sheet, .sheet * { color: #000 !important; }
-        /* Fallback only: the page script replaces this with the exact receipt height. */
-        @page { size: 80mm 200mm; margin: 0; }
+        @page { size: 80mm auto; margin: 0; }
     }
     """,
     "a4": """
@@ -236,7 +235,7 @@ TEMPLATE_CSS = {
     .foot { text-align: center; font-size: 10px; color: #000; margin-top: 10px; white-space: pre-line; }
     .terms { font-size: 9px; color: #000; text-align: center; margin-top: 6px; white-space: pre-line; }
     .flag { display: block; text-align: center; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; margin: 8px 0; }
-    @media print { body { background: #fff; } .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; } .sheet, .sheet * { color: #000 !important; } @page { size: 80mm 200mm; margin: 0; } }
+    @media print { body { background: #fff; } .sheet { width: 72mm; margin: 0 auto; box-shadow: none; padding: 0; } .sheet, .sheet * { color: #000 !important; } @page { size: 80mm auto; margin: 0; } }
     """,
 }
 
@@ -282,9 +281,17 @@ table.items th:last-child, table.items td:last-child { width: 60px; white-space:
      even when the printer's dot origin is offset from the paper edge. */
   .sheet { width: 44mm; margin: 0 auto; box-shadow: none; padding: 0; }
   .sheet, .sheet * { color: #000 !important; }
-  /* Fallback only: the page script replaces this with the exact receipt height. */
-  @page { size: 58mm 200mm; margin: 0; }
+  @page { size: 58mm auto; margin: 0; }
 }
+"""
+
+# The receipt popup prints itself; these screen-only buttons are a manual
+# fallback (and are hidden when printing).
+PRINT_BAR_CSS = """
+.print-bar { display: flex; justify-content: center; gap: 8px; padding: 12px 8px 0; font-family: "Segoe UI", Arial, sans-serif; }
+.print-bar button { font: 600 13px "Segoe UI", Arial, sans-serif; padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; cursor: pointer; box-shadow: 0 2px 6px rgba(15, 23, 42, .15); }
+.print-bar button.primary { background: #5b5bd6; border-color: #4b4bc0; color: #fff; }
+@media print { .print-bar { display: none !important; } }
 """
 
 
@@ -298,38 +305,9 @@ def _template_css(template: str, paper: str) -> str:
     css = TEMPLATE_CSS[template]
     if paper == "58mm" and template != "a4":
         # Retarget the base page rule, then layer the compact layout on top.
-        css = css.replace("@page { size: 80mm 200mm; margin: 0; }", "@page { size: 58mm 200mm; margin: 0; }")
+        css = css.replace("@page { size: 80mm auto; margin: 0; }", "@page { size: 58mm auto; margin: 0; }")
         css += NARROW_CSS
-    return css
-
-
-def _page_size_script(paper: str, template: str) -> str:
-    """Size the printed page to the roll and the receipt's own length.
-
-    Chrome drops ``@page { size: 58mm auto }`` (``auto`` is not valid next to a
-    length) and falls back to A4/Letter, which is why thermal receipts printed
-    clipped. Measure the receipt at the printed column width and declare an
-    exact ``@page { size: <roll> <height> }`` before printing instead.
-    """
-    if paper == "A4" or template == "a4":
-        return ""
-    roll = "58mm" if paper == "58mm" else "80mm"
-    column = "44mm" if paper == "58mm" else "72mm"
-    return (
-        "<script>(function(){function sizePage(){"
-        'var sheet=document.querySelector(".sheet");if(!sheet)return;'
-        "var probe=sheet.cloneNode(true);"
-        'probe.setAttribute("aria-hidden","true");'
-        'probe.style.cssText="position:absolute;left:-9999px;top:0;visibility:hidden;'
-        f'width:{column};min-height:0;margin:0;padding:0;box-shadow:none;";'
-        "document.body.appendChild(probe);"
-        "var px=probe.getBoundingClientRect().height;probe.remove();"
-        "var mm=Math.ceil(px*25.4/96)+4;"
-        'var st=document.getElementById("roll-page-size");'
-        'if(!st){st=document.createElement("style");st.id="roll-page-size";document.head.appendChild(st);}'
-        f"st.textContent='@page {{ size: {roll} ' + mm + 'mm; margin: 0; }}';"
-        "}sizePage();window.addEventListener('load',sizePage);})();</script>"
-    )
+    return css + PRINT_BAR_CSS
 
 
 def _tax_breakdown(items) -> "OrderedDict[str, int]":
@@ -578,11 +556,18 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         """
 
     title = f"{logotype} · {sale.number}"
-    # Printed from its own top-level window (not an iframe) so the @page 58mm
-    # rules are honoured. The window is left open after printing: closing it
-    # can cancel the print job before the spooler has the receipt.
+    # Printed from its own top-level window so the print CSS applies. The window
+    # is left open after printing: closing it can cancel the print job before
+    # the spooler has the receipt. The buttons are a manual fallback, hidden in
+    # the print output.
+    print_bar = (
+        '<div class="print-bar">'
+        '<button type="button" class="primary" onclick="window.print()">Print receipt</button>'
+        '<button type="button" onclick="window.close()">Close</button>'
+        "</div>"
+    ) if auto_print else ""
     auto = (
-        "<script>window.addEventListener('load',function(){"
+        '<script id="auto-print">window.addEventListener("load",function(){'
         "setTimeout(function(){window.print()},60)})</script>"
     ) if auto_print else ""
     return f"""<!doctype html>
@@ -594,8 +579,8 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 <style>{_template_css(template, paper)}</style>
 </head>
 <body>
+{print_bar}
 {layout}
-{_page_size_script(paper, template)}
 {auto}
 </body>
 </html>"""
@@ -700,4 +685,4 @@ def render_layby_statement(company, layby, *, payment=None) -> str:
   <div class="foot">{_e(footer_note)}</div>
   {f'<div class="terms">{_e(terms)}</div>' if terms else ''}
   <div class="terms">Goods remain the property of {_e(logotype)} until this lay-by is paid in full.</div>
-</div>{_page_size_script(paper, template)}</body></html>"""
+</div></body></html>"""
