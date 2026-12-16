@@ -785,18 +785,37 @@ export default async function posView(ctx) {
 
     /* payment choices live on the sale panel: pick how they are paying and
        type what they handed over; Proceed to pay shows the confirmation. */
+    const hasItems = state.cart.length > 0;
+    const proceedBtn = button("Proceed to pay", {
+      variant: "primary",
+      size: "lg",
+      icon: "card",
+      block: true,
+      disabled: !hasItems,
+      onClick: openPayConfirm,
+    });
     if (state.methods.length) {
       const selectedMethod = () => state.methods.find((row) => row.id === state.pay.methodId) || state.methods[0] || null;
       const tendered = moneyInput({ value: state.pay.tendered || "", placeholder: "0.00" });
+      const tenderField = h("div", { class: "cart__pay-tender" }, field({ label: "Amount tendered", control: tendered }));
       const payHint = h("div", { class: "cart__pay-hint" });
+      /* With items on the sale, the tendered box is framed and the button stays
+         off until an amount is typed. */
+      const syncTender = () => {
+        const blank = String(tendered.value || "").trim() === "";
+        tenderField.classList.toggle("is-highlight", hasItems);
+        tenderField.classList.toggle("is-missing", hasItems && blank);
+        proceedBtn.disabled = !hasItems || blank;
+        proceedBtn.title = hasItems && blank ? "Enter the amount tendered first" : "";
+      };
       const updatePayHint = () => {
         const method = selectedMethod();
         const raw = String(tendered.value || "").trim();
         const cents = Math.max(0, Math.round((Number(raw.replace(/,/g, "")) || 0) * 100));
         const change = cents - totals.total;
         if (!raw) {
-          payHint.textContent = "";
-          payHint.className = "cart__pay-hint";
+          payHint.textContent = hasItems ? "Enter the amount tendered to continue." : "";
+          payHint.className = `cart__pay-hint${hasItems ? " is-need" : ""}`;
         } else if (change > 0 && method && method.type !== "cash") {
           payHint.textContent = `${method.name} cannot exceed ${money(totals.total)}.`;
           payHint.className = "cart__pay-hint is-bad";
@@ -810,6 +829,7 @@ export default async function posView(ctx) {
           payHint.textContent = "Exact amount";
           payHint.className = "cart__pay-hint is-good";
         }
+        syncTender();
       };
       const methods = h("div", { class: "pay-grid cart__methods" });
       const syncMethods = () => {
@@ -847,7 +867,7 @@ export default async function posView(ctx) {
       foot.appendChild(h("div", { class: "cart__pay" },
         h("div", { class: "cart__pay-label" }, "Payment method"),
         methods,
-        h("div", { class: "cart__pay-tender" }, field({ label: "Amount tendered", control: tendered })),
+        tenderField,
         payHint));
       updatePayHint();
     }
@@ -861,14 +881,7 @@ export default async function posView(ctx) {
         onClick: saveHold,
       }));
     }
-    payRow.appendChild(button("Proceed to pay", {
-      variant: "primary",
-      size: "lg",
-      icon: "card",
-      block: true,
-      disabled: !state.cart.length,
-      onClick: openPayConfirm,
-    }));
+    payRow.appendChild(proceedBtn);
     foot.appendChild(payRow);
     right.appendChild(foot);
   }
@@ -1392,10 +1405,15 @@ export default async function posView(ctx) {
       return;
     }
     const rawTendered = String(state.pay.tendered ?? "").trim();
-    const enteredCents = rawTendered === ""
-      ? null
-      : Math.max(0, Math.round((Number(rawTendered.replace(/,/g, "")) || 0) * 100));
-    const amountCents = enteredCents === null ? totals.total : enteredCents;
+    if (rawTendered === "") {
+      toast("Enter the amount tendered first.", "warning");
+      const tenderField = el.querySelector(".cart__pay-tender");
+      tenderField?.classList.add("is-shake");
+      setTimeout(() => tenderField?.classList.remove("is-shake"), 500);
+      el.querySelector(".cart__pay-tender input")?.focus();
+      return;
+    }
+    const amountCents = Math.max(0, Math.round((Number(rawTendered.replace(/,/g, "")) || 0) * 100));
     const change = Math.max(0, amountCents - totals.total);
     const short = Math.max(0, totals.total - amountCents);
     const overNonCash = change > 0 && method.type !== "cash";
@@ -1428,9 +1446,7 @@ export default async function posView(ctx) {
       totals.rounding ? rowLine("Rounding", money(totals.rounding)) : null,
       rowLine("Total", money(totals.total), "cart__row--total"),
       rowLine("Payment", method.name),
-      enteredCents === null
-        ? rowLine("Tendered", "Exact amount")
-        : rowLine("Tendered", money(enteredCents)));
+      rowLine("Tendered", money(amountCents)));
 
     const outcome = h("div");
     if (short > 0) {

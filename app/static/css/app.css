@@ -1280,10 +1280,39 @@ html[data-overlay] .auth { overflow: hidden; }
 .cart__methods .pay-method--layby { border-style: dashed; background: transparent; color: var(--text-2); }
 .cart__methods .pay-method--layby:hover { border-color: var(--primary); color: var(--primary); background: var(--surface); }
 .cart__methods .pay-method--layby:disabled { opacity: .5; cursor: not-allowed; }
-.cart__pay-tender .field { gap: 4px; }
-.cart__pay-tender .field__label { font-size: calc(var(--type-scale, 1) * 11.2px); }
+.cart__pay-tender .field {
+  gap: 4px;
+  padding: 6px 9px 7px;
+  border: 1.5px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  transition: border-color var(--speed), box-shadow var(--speed), background var(--speed);
+}
+.cart__pay-tender .field__label { font-size: calc(var(--type-scale, 1) * 11.2px); transition: color var(--speed); }
 .cart__pay-tender .input { height: 38px; }
+/* With items on the sale the tendered box is framed so the cashier cannot miss it. */
+.cart__pay-tender.is-highlight .field {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+  background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.cart__pay-tender.is-highlight .field__label { color: var(--primary); font-weight: 720; }
+.cart__pay-tender.is-highlight .input { border-color: color-mix(in srgb, var(--primary) 42%, var(--border)); }
+.cart__pay-tender.is-highlight .input::placeholder { color: color-mix(in srgb, var(--primary) 50%, var(--text-3)); }
+.cart__pay-tender.is-missing .field { border-color: var(--primary); animation: tender-pulse 1.7s ease-in-out infinite; }
+.cart__pay-tender.is-shake { animation: tender-shake .38s ease; }
+@keyframes tender-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 9%, transparent); }
+}
+@keyframes tender-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+}
 .cart__pay-hint { font-size: calc(var(--type-scale, 1) * 11.4px); color: var(--text-3); min-height: 14px; }
+.cart__pay-hint.is-need { color: var(--primary); font-weight: 620; }
 .cart__pay-hint.is-good { color: var(--success); font-weight: 620; }
 .cart__pay-hint.is-warn { color: var(--warning); font-weight: 620; }
 .cart__pay-hint.is-bad { color: var(--danger); font-weight: 620; }
