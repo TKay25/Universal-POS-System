@@ -371,6 +371,8 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
 
     auto = client.get(f"/api/sales/{sale['id']}/receipt?auto_print=1").data.decode("utf-8")
     assert "window.print()" in auto
+    # The receipt window closes itself once the print dialog has been dismissed.
+    assert auto.index("window.print()") < auto.index("window.close()", auto.index("window.print()"))
 
     # The designer preview uses the same paper setting.
     preview = client.get("/api/company/receipt-preview", headers=headers).data.decode("utf-8")

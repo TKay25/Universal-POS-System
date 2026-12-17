@@ -578,7 +578,12 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         """
 
     title = f"{logotype} · {sale.number}"
-    auto = "<script>window.addEventListener('load',function(){window.print()})</script>" if auto_print else ""
+    # window.print() blocks until the print dialog is closed, so closing the
+    # receipt window shortly after it returns tidies up once printing is done.
+    auto = (
+        "<script>window.addEventListener('load',function(){window.print();"
+        "setTimeout(function(){window.close()},1500)})</script>"
+    ) if auto_print else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
