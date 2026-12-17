@@ -151,21 +151,33 @@ def value_map(company_id: int, product_ids: list[int] | None = None) -> dict[int
 
 
 def backfill_company(company_id: int) -> int:
-    """Create opening layers for products that have stock but no layers yet."""
-    covered = db.session.execute(
-        select(StockLayer.product_id).where(StockLayer.company_id == company_id).group_by(StockLayer.product_id)
-    ).scalars().all()
-    query = Product.query.filter(
+    """Give shelf stock a cost layer wherever layers do not cover it.
+
+    A product with no layers gets an opening layer for its whole stock; a
+    product whose layers cover less than ``stock_qty`` (stock changed outside
+    FIFO, legacy rows) gets a layer for the shortfall at its buying price so
+    stock value and later sales stay right.
+    """
+    covered = {
+        row[0]: float(row[1] or 0)
+        for row in db.session.execute(
+            select(StockLayer.product_id, func.coalesce(func.sum(StockLayer.qty_remaining), 0))
+            .where(StockLayer.company_id == company_id)
+            .group_by(StockLayer.product_id)
+        ).all()
+    }
+    products = Product.query.filter(
         Product.company_id == company_id,
         Product.track_stock.is_(True),
         Product.stock_qty > 0,
-    )
-    if covered:
-        query = query.filter(Product.id.notin_(list(covered)))
+    ).all()
     created = 0
-    for product in query.all():
-        if open_layer(product, product.stock_qty, int(product.cost_cents or 0),
-                      source="opening", reference="opening balance"):
+    for product in products:
+        shortfall = round(float(product.stock_qty or 0) - covered.get(product.id, 0.0), 3)
+        if shortfall > EPSILON and open_layer(
+            product, shortfall, int(product.cost_cents or 0),
+            source="opening", reference="opening balance",
+        ):
             created += 1
     if created:
         db.session.commit()

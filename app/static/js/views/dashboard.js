@@ -328,6 +328,19 @@ export default async function dashboardView(ctx) {
       rows: (data.profit_leaders || []).map((row) => ({ label: row.name, value: row.profit_cents })),
     })));
 
+    const lossProducts = data.loss_products || [];
+    if (lossProducts.length) {
+      addCard(card("Sold at a loss", `${periodLabel} · sold for less than the recorded cost`, h("div", { class: "col gap-2" },
+        lossProducts.map((row) => h("div", { class: "flex items-center gap-2" },
+          h("div", { class: "grow", style: { minWidth: 0 } },
+            h("div", { class: "truncate small strong" }, row.name),
+            h("div", { class: "tiny dim" }, `${number(row.qty, 1)} sold · ${money(row.revenue_cents)} revenue`)),
+          h("div", { style: { textAlign: "right" } },
+            h("div", { class: "small strong num", style: { color: "var(--danger)" } }, money(row.profit_cents)),
+            h("div", { class: "tiny dim" }, "loss")))),
+        h("div", { class: "tiny dim" }, "Check the product's buying price and what its stock was received at."))));
+    }
+
     addCard(card("Needs attention", "Slow movers, stock and lay-bys", h("div", { class: "col gap-2" },
       (data.slow_movers || []).slice(0, 3).map((row) => h("div", { class: "flex items-center gap-2" },
         h("div", { class: "grow", style: { minWidth: 0 } },

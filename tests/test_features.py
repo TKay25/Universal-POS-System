@@ -798,6 +798,44 @@ def test_products_below_cost_are_counted_and_filterable(client, owner):
     assert filtered["summary"]["below_cost"] == 1
 
 
+def test_below_cost_filter_sees_fifo_layer_cost_after_buying_price_edit(client, owner):
+    """Stock received dearer than it sells stays flagged after the price field is edited."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Layer Loss", sku="LAY-1", barcode="400000012",
+                           stock_qty=5, price="8.00", cost="10.00")
+    # Editing the buying-price field does not revalue stock already on the shelf.
+    edited = client.patch(f"/api/products/{product['id']}", json={"cost": "6.00"}, headers=headers)
+    assert edited.status_code == 200, edited.get_json()
+
+    summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert summary["below_cost"] == 1
+    filtered = client.get(
+        "/api/products", query_string={"active": 1, "below_cost": 1}, headers=headers
+    ).get_json()
+    assert [row["name"] for row in filtered["items"]] == ["Layer Loss"]
+
+
+def test_fifo_backfill_covers_stock_missing_from_layers(client, owner, app):
+    """Stock edited outside FIFO gets a cost layer at its buying price on backfill."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Uncovered Stock", sku="UNC-1", barcode="400000013",
+                           stock_qty=2, price="5.00", cost="3.00")
+    with app.app_context():
+        from app.extensions import db
+        from app.models import Product, StockLayer
+        from app.services import fifo
+
+        # Simulate legacy drift: 10 units on hand but layers only cover 2.
+        row = db.session.get(Product, product["id"])
+        row.stock_qty = 10.0
+        db.session.commit()
+
+        assert fifo.backfill_company(owner["company"]["id"]) == 1
+        layers = StockLayer.query.filter_by(product_id=product["id"]).all()
+        assert round(sum(layer.qty_remaining for layer in layers), 3) == 10.0
+        assert fifo.stock_value_cents(db.session.get(Product, product["id"])) == 10 * 300
+
+
 def test_stock_at_cost_uses_fifo_value_not_latest_buying_price(client, owner):
     """Receiving cheaper stock must raise the shelf value, never lower it."""
     headers = owner["headers"]

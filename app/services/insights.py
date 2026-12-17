@@ -140,6 +140,10 @@ def management_insights(company, args, *, location_id: int | None = None) -> dic
         if row["name"] not in {top["name"] for top in top_products}
     ][:3]
     profit_leaders = sorted(products, key=lambda row: row["profit_cents"], reverse=True)[:5]
+    loss_products = sorted(
+        (row for row in products if row["profit_cents"] < 0),
+        key=lambda row: row["profit_cents"],
+    )[:5]
 
     sold_ids = db.select(SaleItem.product_id).join(Sale, Sale.id == SaleItem.sale_id).where(
         *sales_base,
@@ -413,6 +417,7 @@ def management_insights(company, args, *, location_id: int | None = None) -> dic
         "least_products": least_products,
         "product_performance": {"top": top_products, "least": least_products},
         "profit_leaders": profit_leaders,
+        "loss_products": loss_products,
         "slow_movers": slow_movers,
         "branches": branches,
         "restock": {"count": len(low_stock), "value_cents": restock_value},

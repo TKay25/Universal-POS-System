@@ -18,6 +18,7 @@ from app.models import (
     Product,
     Sale,
     SaleItem,
+    StockLayer,
     StockMovement,
     Supplier,
     TaxRate,
@@ -371,6 +372,29 @@ def delete_department(department_id: int):
 # --------------------------------------------------------------------------- #
 # Products
 # --------------------------------------------------------------------------- #
+def _fifo_unit_costs(company_id: int) -> dict[int, float]:
+    """Average FIFO buying price per unit of the stock on hand, where layers exist."""
+    rows = db.session.execute(
+        db.select(
+            StockLayer.product_id,
+            db.func.coalesce(db.func.sum(StockLayer.qty_remaining), 0),
+            db.func.coalesce(db.func.sum(StockLayer.qty_remaining * StockLayer.unit_cost_cents), 0),
+        )
+        .where(StockLayer.company_id == company_id, StockLayer.qty_remaining > 0)
+        .group_by(StockLayer.product_id)
+    ).all()
+    return {
+        row[0]: float(row[2] or 0) / float(row[1] or 0)
+        for row in rows
+        if float(row[1] or 0) > 0
+    }
+
+
+def _is_below_cost(product_id: int, cost: int, price: int, unit_costs: dict[int, float]) -> bool:
+    """True when buying price (product field or FIFO layer) is above the selling price."""
+    return cost > price or unit_costs.get(product_id, float(cost)) > price
+
+
 def _catalog_summary(company, query) -> dict:
     """Workspace-wide stock totals for the filtered catalogue.
 
@@ -391,9 +415,12 @@ def _catalog_summary(company, query) -> dict:
     from app.services import fifo
 
     values = fifo.value_map(company.id)
+    unit_costs = _fifo_unit_costs(company.id)
     tracked = stock_cost = retail = low = out = below_cost = 0
     for product_id, track, qty, cost, price, threshold in rows:
-        if int(cost or 0) > int(price or 0):
+        cost = int(cost or 0)
+        price = int(price or 0)
+        if _is_below_cost(product_id, cost, price, unit_costs):
             below_cost += 1
         if not track:
             continue
@@ -452,7 +479,13 @@ def list_products():
         query = query.filter(Product.track_stock.is_(True), Product.stock_qty <= Product.low_stock_threshold)
     if request.args.get("below_cost") == "1":
         # Buying price above selling price: every sale of these loses money.
-        query = query.filter(Product.cost_cents > Product.price_cents)
+        unit_costs = _fifo_unit_costs(company.id)
+        below_ids = [
+            row[0]
+            for row in query.with_entities(Product.id, Product.cost_cents, Product.price_cents).all()
+            if _is_below_cost(row[0], int(row[1] or 0), int(row[2] or 0), unit_costs)
+        ]
+        query = query.filter(Product.id.in_(below_ids))
     if request.args.get("active") != "all":
         query = query.filter(Product.is_active.is_(True))
 
