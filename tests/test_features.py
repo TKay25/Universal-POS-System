@@ -813,6 +813,34 @@ def test_below_cost_filter_sees_fifo_layer_cost_after_buying_price_edit(client, 
         "/api/products", query_string={"active": 1, "below_cost": 1}, headers=headers
     ).get_json()
     assert [row["name"] for row in filtered["items"]] == ["Layer Loss"]
+    assert filtered["items"][0]["below_cost"] is True
+    assert filtered["items"][0]["below_cost_basis"] == "FIFO stock cost"
+
+
+def test_below_cost_flags_any_remaining_fifo_layer_above_price(client, owner):
+    """One dear layer flags the product even when the average FIFO cost and buying price are fine."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Dual Layer", sku="DUAL-1", barcode="400000014",
+                           stock_qty=5, price="10.00", cost="12.00")
+    received = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 5, "reason": "adjustment", "buying_price": "4.00"},
+        headers=headers,
+    )
+    assert received.status_code == 200, received.get_json()
+
+    items = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["items"]
+    row = next(item for item in items if item["id"] == product["id"])
+    # Buying price is now 4.00 and the FIFO average 8.00, but 5 units still sit at 12.00.
+    assert row["cost_cents"] == 400
+    assert row["fifo_unit_cost_cents"] == 800
+    assert row["below_cost"] is True
+    assert row["below_cost_basis"] == "FIFO stock cost"
+
+    filtered = client.get(
+        "/api/products", query_string={"active": 1, "below_cost": 1}, headers=headers
+    ).get_json()
+    assert [item["name"] for item in filtered["items"]] == ["Dual Layer"]
 
 
 def test_fifo_backfill_covers_stock_missing_from_layers(client, owner, app):

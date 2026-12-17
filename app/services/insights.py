@@ -7,7 +7,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from app.extensions import db
-from app.models import Layby, Location, Product, Sale, SaleItem
+from app.models import Layby, Location, Product, Sale, SaleItem, StockLayer
 from app.services.reports import REVENUE_STATUSES
 from app.services.timezones import (
     local_day_bounds,
@@ -258,6 +258,27 @@ def management_insights(company, args, *, location_id: int | None = None) -> dic
             "title": f"{len(low_stock)} product(s) need restocking",
             "detail": f"{_avg_money(restock_value, company)} at buying price to refill the shelves.",
             "route": "/inventory",
+        })
+    dearest_layer = dict(
+        db.session.execute(
+            select(StockLayer.product_id, func.max(StockLayer.unit_cost_cents))
+            .where(StockLayer.company_id == company.id, StockLayer.qty_remaining > 0)
+            .group_by(StockLayer.product_id)
+        ).all()
+    )
+    below_cost_count = 0
+    for product_id, cost, price in db.session.execute(
+        select(Product.id, Product.cost_cents, Product.price_cents)
+        .where(Product.company_id == company.id, Product.is_active.is_(True))
+    ).all():
+        if int(cost or 0) > int(price or 0) or int(dearest_layer.get(product_id) or 0) > int(price or 0):
+            below_cost_count += 1
+    if below_cost_count:
+        tips.append({
+            "tone": "warning",
+            "title": f"{below_cost_count} product(s) sell below their buying price",
+            "detail": "Open Inventory → Below cost to review their buying and selling prices.",
+            "route": "/inventory/below-cost",
         })
     if slow_movers:
         names = ", ".join(row["name"] for row in slow_movers[:2])

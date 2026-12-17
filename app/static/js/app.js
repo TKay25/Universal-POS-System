@@ -105,7 +105,7 @@ const routes = [
     perm: "pos.sell",
   },
   {
-    match: /^\/inventory\/?$/,
+    match: /^\/inventory(?:\/(?<filter>below-cost))?\/?$/,
     tab: "inventory",
     view: "inventory",
     title: () => "Inventory",

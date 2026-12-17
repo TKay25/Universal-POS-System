@@ -372,27 +372,45 @@ def delete_department(department_id: int):
 # --------------------------------------------------------------------------- #
 # Products
 # --------------------------------------------------------------------------- #
-def _fifo_unit_costs(company_id: int) -> dict[int, float]:
-    """Average FIFO buying price per unit of the stock on hand, where layers exist."""
+def _fifo_layer_costs(company_id: int) -> dict[int, dict]:
+    """FIFO cost detail for stock on hand: quantity, value, average and dearest layer cost."""
     rows = db.session.execute(
         db.select(
             StockLayer.product_id,
             db.func.coalesce(db.func.sum(StockLayer.qty_remaining), 0),
             db.func.coalesce(db.func.sum(StockLayer.qty_remaining * StockLayer.unit_cost_cents), 0),
+            db.func.coalesce(db.func.max(StockLayer.unit_cost_cents), 0),
         )
         .where(StockLayer.company_id == company_id, StockLayer.qty_remaining > 0)
         .group_by(StockLayer.product_id)
     ).all()
-    return {
-        row[0]: float(row[2] or 0) / float(row[1] or 0)
-        for row in rows
-        if float(row[1] or 0) > 0
-    }
+    layers: dict[int, dict] = {}
+    for product_id, qty, value, top_cost in rows:
+        qty = float(qty or 0)
+        if qty <= 0:
+            continue
+        layers[product_id] = {
+            "qty": qty,
+            "value_cents": int(round(float(value or 0))),
+            "avg_cost_cents": float(value or 0) / qty,
+            "top_cost_cents": int(top_cost or 0),
+        }
+    return layers
 
 
-def _is_below_cost(product_id: int, cost: int, price: int, unit_costs: dict[int, float]) -> bool:
-    """True when buying price (product field or FIFO layer) is above the selling price."""
-    return cost > price or unit_costs.get(product_id, float(cost)) > price
+def _below_cost_basis(product_id: int, cost: int, price: int, layers: dict[int, dict]) -> str:
+    """Why a product is priced below cost, or "" when it is not.
+
+    Every cost basis the system uses is checked: the product's buying-price
+    field and the FIFO stock layers. Any remaining layer dearer than the
+    selling price counts, because FIFO sells those units at that cost.
+    """
+    if int(cost or 0) > int(price or 0):
+        return "buying price"
+    layer = layers.get(product_id)
+    if layer and layer["top_cost_cents"] > int(price or 0):
+        return "FIFO stock cost"
+    return ""
 
 
 def _catalog_summary(company, query) -> dict:
@@ -415,12 +433,12 @@ def _catalog_summary(company, query) -> dict:
     from app.services import fifo
 
     values = fifo.value_map(company.id)
-    unit_costs = _fifo_unit_costs(company.id)
+    layers = _fifo_layer_costs(company.id)
     tracked = stock_cost = retail = low = out = below_cost = 0
     for product_id, track, qty, cost, price, threshold in rows:
         cost = int(cost or 0)
         price = int(price or 0)
-        if _is_below_cost(product_id, cost, price, unit_costs):
+        if _below_cost_basis(product_id, cost, price, layers):
             below_cost += 1
         if not track:
             continue
@@ -478,12 +496,12 @@ def list_products():
     if request.args.get("low_stock") == "1":
         query = query.filter(Product.track_stock.is_(True), Product.stock_qty <= Product.low_stock_threshold)
     if request.args.get("below_cost") == "1":
-        # Buying price above selling price: every sale of these loses money.
-        unit_costs = _fifo_unit_costs(company.id)
+        # Buying price (or FIFO stock cost) above the selling price: these lose money.
+        layers = _fifo_layer_costs(company.id)
         below_ids = [
             row[0]
             for row in query.with_entities(Product.id, Product.cost_cents, Product.price_cents).all()
-            if _is_below_cost(row[0], int(row[1] or 0), int(row[2] or 0), unit_costs)
+            if _below_cost_basis(row[0], int(row[1] or 0), int(row[2] or 0), layers)
         ]
         query = query.filter(Product.id.in_(below_ids))
     if request.args.get("active") != "all":
@@ -494,6 +512,7 @@ def list_products():
     from app.services import fifo
 
     values = fifo.value_map(company.id, [p.id for p in items])
+    layers = _fifo_layer_costs(company.id)
     payload = []
     for product in items:
         data = product.to_dict()
@@ -502,6 +521,11 @@ def list_products():
             product.id,
             int(round(float(product.stock_qty or 0) * int(product.cost_cents or 0))),
         )
+        basis = _below_cost_basis(product.id, product.cost_cents, product.price_cents, layers)
+        layer = layers.get(product.id)
+        data["below_cost"] = bool(basis)
+        data["below_cost_basis"] = basis
+        data["fifo_unit_cost_cents"] = int(round(layer["avg_cost_cents"])) if layer else None
         payload.append(data)
     return jsonify(
         {

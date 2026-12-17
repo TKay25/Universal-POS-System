@@ -19,7 +19,8 @@ export default async function inventoryView(ctx) {
     tab: "levels", products: [], movements: [], suppliers: [], meta: null, movementMeta: null, funding: null,
     summary: null,
     categories: [], departments: [], taxes: [], customFields: [], metaLoaded: false,
-    loaded: false, search: "", from: "", to: "", belowCostOnly: false,
+    loaded: false, search: "", from: "", to: "",
+    belowCostOnly: ctx?.params?.filter === "below-cost",
   };
   const canManageProducts = hasPerm("products.manage");
   const canManageStock = hasPerm("inventory.manage");
@@ -63,7 +64,7 @@ export default async function inventoryView(ctx) {
   const belowCostChip = h("button", {
     class: "chip",
     type: "button",
-    title: "Show products whose buying price is higher than their selling price",
+    title: "Show products whose buying price (or FIFO stock cost) is higher than their selling price",
   }, icon("warn"), belowCostLabel);
   belowCostChip.addEventListener("click", () => {
     state.belowCostOnly = !state.belowCostOnly;
@@ -114,7 +115,7 @@ export default async function inventoryView(ctx) {
     }));
     searchInput.placeholder = SEARCH_HINTS[state.tab] || SEARCH_HINTS.levels;
     dateGroup.style.display = state.tab === "movements" ? "" : "none";
-    const belowCount = state.products.filter((row) => (row.cost_cents || 0) > (row.price_cents || 0)).length;
+    const belowCount = state.summary?.below_cost ?? state.products.filter(isBelowCost).length;
     levelsFilterGroup.style.display = state.tab === "levels" ? "" : "none";
     belowCostChip.classList.toggle("is-active", state.belowCostOnly);
     belowCostLabel.textContent = `Below cost (${belowCount})`;
@@ -136,8 +137,14 @@ export default async function inventoryView(ctx) {
     return fields.some((field) => String(row[field] || "").toLowerCase().includes(term));
   }
 
+  /* Server flag covers both bases: buying-price field and FIFO stock layers. */
+  function isBelowCost(row) {
+    return row.below_cost !== undefined
+      ? Boolean(row.below_cost)
+      : (row.cost_cents || 0) > (row.price_cents || 0);
+  }
+
   function levelsCard() {
-    const isBelowCost = (row) => (row.cost_cents || 0) > (row.price_cents || 0);
     const rows = state.products.filter((row) => matches(row, ["name", "sku", "barcode", "category", "department"])
       && (!state.belowCostOnly || isBelowCost(row)));
     const cardActions = h("div", { class: "flex gap-2" },
@@ -178,14 +185,26 @@ export default async function inventoryView(ctx) {
           },
           { key: "stock_qty", label: "On hand", align: "right", render: (row) => row.track_stock ? h("span", { class: "strong num" }, fmtQty(row.stock_qty)) : h("span", { class: "dim" }, "untracked") },
           { key: "low_stock_threshold", label: "Low at", align: "right", priority: "low", render: (row) => row.track_stock ? fmtQty(row.low_stock_threshold) : "—" },
-          { key: "cost_cents", label: "Cost", align: "right", priority: "low", render: (row) => money(row.cost_cents) },
+          {
+            key: "cost_cents", label: "Cost", align: "right", priority: "low",
+            render: (row) => {
+              const fifo = row.fifo_unit_cost_cents;
+              const differs = fifo != null && fifo !== (row.cost_cents || 0);
+              return h("div", { class: "col", style: { alignItems: "flex-end", gap: "2px" } },
+                h("span", { class: "num" }, money(row.cost_cents)),
+                differs ? h("span", { class: "tiny dim num", title: "Average buying price of the stock on hand (FIFO)" }, `FIFO ${money(fifo)}`) : null);
+            },
+          },
           {
             key: "price_cents", label: "Price", align: "right",
             render: (row) => {
               const below = isBelowCost(row);
+              const basis = row.below_cost_basis
+                ? `${row.below_cost_basis} is above the selling price`
+                : "Buying price is above the selling price";
               return h("div", { class: "col", style: { alignItems: "flex-end", gap: "2px" } },
                 h("span", { class: `num${below ? " strong" : ""}`, style: below ? { color: "var(--danger)" } : null }, money(row.price_cents)),
-                below ? badge("Below cost", "danger") : null);
+                below ? h("span", { attrs: { title: basis } }, badge("Below cost", "danger")) : null);
             },
           },
           {
@@ -461,8 +480,7 @@ export default async function inventoryView(ctx) {
     const marginPercent = summary?.margin_percent !== undefined
       ? summary.margin_percent
       : (stockValue ? Math.round((margin / stockValue) * 1000) / 10 : 0);
-    const belowCount = summary?.below_cost
-      ?? state.products.filter((product) => (product.cost_cents || 0) > (product.price_cents || 0)).length;
+    const belowCount = summary?.below_cost ?? state.products.filter(isBelowCost).length;
     kpiHost.appendChild(statCard({ compact: true, label: "Stock at cost", value: money(stockValue), icon: "cash", foot: `${trackedCount} tracked products` }));
     kpiHost.appendChild(statCard({
       compact: true, label: "Retail value", value: money(retailValue), icon: "trend",
@@ -893,6 +911,15 @@ export default async function inventoryView(ctx) {
 
   return {
     el,
+    /* Deep link: /inventory/below-cost opens Stock levels filtered to products
+       selling below their buying price (or FIFO stock cost). */
+    onRoute: (params) => {
+      const filtered = params?.filter === "below-cost";
+      if (filtered === state.belowCostOnly && state.tab === "levels") return;
+      state.belowCostOnly = filtered;
+      if (filtered) state.tab = "levels";
+      if (state.loaded) render();
+    },
     /* Stock, categories and departments change in other tabs; re-read the
        catalog (not just the products) whenever this screen comes back. */
     onActivate: () => {
