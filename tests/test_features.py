@@ -776,6 +776,28 @@ def test_stock_margin_is_potential_margin_over_stock_value(client, owner):
     assert mobile["stock_value"]["margin_percent"] == 50.0
 
 
+def test_products_below_cost_are_counted_and_filterable(client, owner):
+    """Buying above the selling price shows as a negative potential margin and can be filtered."""
+    headers = owner["headers"]
+    make_product(client, headers, name="Loss Leader", sku="LOSS-1", barcode="400000010",
+                 stock_qty=5, price="8.00", cost="10.00")
+
+    loss_summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert loss_summary["below_cost"] == 1
+    assert loss_summary["margin_cents"] == -1000  # 5 x (8.00 - 10.00)
+
+    make_product(client, headers, name="Healthy Item", sku="OK-1", barcode="400000011",
+                 stock_qty=5, price="12.00", cost="6.00")
+    summary = client.get("/api/products", query_string={"active": 1}, headers=headers).get_json()["summary"]
+    assert summary["below_cost"] == 1
+
+    filtered = client.get(
+        "/api/products", query_string={"active": 1, "below_cost": 1}, headers=headers
+    ).get_json()
+    assert [row["name"] for row in filtered["items"]] == ["Loss Leader"]
+    assert filtered["summary"]["below_cost"] == 1
+
+
 def test_stock_at_cost_uses_fifo_value_not_latest_buying_price(client, owner):
     """Receiving cheaper stock must raise the shelf value, never lower it."""
     headers = owner["headers"]

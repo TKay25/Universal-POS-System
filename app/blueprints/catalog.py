@@ -391,8 +391,10 @@ def _catalog_summary(company, query) -> dict:
     from app.services import fifo
 
     values = fifo.value_map(company.id)
-    tracked = stock_cost = retail = low = out = 0
+    tracked = stock_cost = retail = low = out = below_cost = 0
     for product_id, track, qty, cost, price, threshold in rows:
+        if int(cost or 0) > int(price or 0):
+            below_cost += 1
         if not track:
             continue
         tracked += 1
@@ -417,6 +419,7 @@ def _catalog_summary(company, query) -> dict:
         "margin_percent": round(margin / stock_cost * 100, 1) if stock_cost else 0,
         "low_stock": low,
         "out_of_stock": out,
+        "below_cost": below_cost,
     }
 
 
@@ -447,6 +450,9 @@ def list_products():
         )
     if request.args.get("low_stock") == "1":
         query = query.filter(Product.track_stock.is_(True), Product.stock_qty <= Product.low_stock_threshold)
+    if request.args.get("below_cost") == "1":
+        # Buying price above selling price: every sale of these loses money.
+        query = query.filter(Product.cost_cents > Product.price_cents)
     if request.args.get("active") != "all":
         query = query.filter(Product.is_active.is_(True))
 

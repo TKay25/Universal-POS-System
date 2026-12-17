@@ -19,7 +19,7 @@ export default async function inventoryView(ctx) {
     tab: "levels", products: [], movements: [], suppliers: [], meta: null, movementMeta: null, funding: null,
     summary: null,
     categories: [], departments: [], taxes: [], customFields: [], metaLoaded: false,
-    loaded: false, search: "", from: "", to: "",
+    loaded: false, search: "", from: "", to: "", belowCostOnly: false,
   };
   const canManageProducts = hasPerm("products.manage");
   const canManageStock = hasPerm("inventory.manage");
@@ -59,8 +59,20 @@ export default async function inventoryView(ctx) {
   const dateGroup = h("div", { class: "flex gap-2 items-center" },
     h("span", { class: "report-toolbar__label" }, "From"), fromInput,
     h("span", { class: "report-toolbar__label" }, "To"), toInput);
+  const belowCostLabel = h("span", {}, "Below cost");
+  const belowCostChip = h("button", {
+    class: "chip",
+    type: "button",
+    title: "Show products whose buying price is higher than their selling price",
+  }, icon("warn"), belowCostLabel);
+  belowCostChip.addEventListener("click", () => {
+    state.belowCostOnly = !state.belowCostOnly;
+    render();
+  });
+  const levelsFilterGroup = h("div", { class: "report-toolbar__group" }, belowCostChip);
   const filterBar = h("div", { class: "report-toolbar" },
     h("div", { class: "report-toolbar__group" }, searchInput),
+    levelsFilterGroup,
     h("div", { class: "report-toolbar__group report-toolbar__group--end" }, dateGroup));
 
   function reloadActive() {
@@ -93,6 +105,7 @@ export default async function inventoryView(ctx) {
       onChange: (value) => {
         state.tab = value;
         state.search = "";
+        state.belowCostOnly = false;
         searchInput.value = "";
         render();
         if (value === "movements") loadMovements();
@@ -101,6 +114,10 @@ export default async function inventoryView(ctx) {
     }));
     searchInput.placeholder = SEARCH_HINTS[state.tab] || SEARCH_HINTS.levels;
     dateGroup.style.display = state.tab === "movements" ? "" : "none";
+    const belowCount = state.products.filter((row) => (row.cost_cents || 0) > (row.price_cents || 0)).length;
+    levelsFilterGroup.style.display = state.tab === "levels" ? "" : "none";
+    belowCostChip.classList.toggle("is-active", state.belowCostOnly);
+    belowCostLabel.textContent = `Below cost (${belowCount})`;
     tabsHost.appendChild(filterBar);
     tabsHost.appendChild(h("div", { class: "mt-4" }));
     if (state.tab === "levels" && !state.loaded) {
@@ -120,27 +137,32 @@ export default async function inventoryView(ctx) {
   }
 
   function levelsCard() {
-    const rows = state.products.filter((row) => matches(row, ["name", "sku", "barcode", "category", "department"]));
+    const isBelowCost = (row) => (row.cost_cents || 0) > (row.price_cents || 0);
+    const rows = state.products.filter((row) => matches(row, ["name", "sku", "barcode", "category", "department"])
+      && (!state.belowCostOnly || isBelowCost(row)));
     const cardActions = h("div", { class: "flex gap-2" },
       canManageStock ? button("Receive stock", { size: "sm", variant: "soft", icon: "plus", onClick: () => openReceiveModal() }) : null,
       button("Stock movements", { size: "sm", variant: "ghost", icon: "refresh", onClick: () => {
         state.tab = "movements";
         state.search = "";
+        state.belowCostOnly = false;
         searchInput.value = "";
         render();
         loadMovements();
       } }));
     return sectionCard({
       title: "Stock levels",
-      subtitle: `${rows.length}${rows.length === state.products.length ? "" : ` of ${state.products.length}`} active products`,
+      subtitle: `${rows.length}${rows.length === state.products.length && !state.belowCostOnly ? "" : ` of ${state.products.length}`} active products`,
       flush: true,
       actions: cardActions,
       body: table({
         rows,
-        empty: state.search
-          ? { icon: "search", title: "Nothing matched", text: `No products match “${state.search}”.` }
-          : { icon: "layers", title: "No products yet", text: "Add your first product to start selling.",
-            action: canManageProducts ? button("Add product", { variant: "primary", icon: "plus", onClick: () => openCreateProduct() }) : null },
+        empty: state.belowCostOnly && !state.search
+          ? { icon: "check", title: "No products priced below cost", text: "Every active product sells for more than its buying price." }
+          : state.search
+            ? { icon: "search", title: "Nothing matched", text: `No products match “${state.search}”.` }
+            : { icon: "layers", title: "No products yet", text: "Add your first product to start selling.",
+              action: canManageProducts ? button("Add product", { variant: "primary", icon: "plus", onClick: () => openCreateProduct() }) : null },
         columns: [
           { key: "name", label: "Product", render: (row) => h("div", { class: "flex items-center gap-2" },
             h("div", { class: "module-card__icon product-icon fs", style: { "--fs": "15px" } }, productIcon(row.icon)),
@@ -157,7 +179,15 @@ export default async function inventoryView(ctx) {
           { key: "stock_qty", label: "On hand", align: "right", render: (row) => row.track_stock ? h("span", { class: "strong num" }, fmtQty(row.stock_qty)) : h("span", { class: "dim" }, "untracked") },
           { key: "low_stock_threshold", label: "Low at", align: "right", priority: "low", render: (row) => row.track_stock ? fmtQty(row.low_stock_threshold) : "—" },
           { key: "cost_cents", label: "Cost", align: "right", priority: "low", render: (row) => money(row.cost_cents) },
-          { key: "price_cents", label: "Price", align: "right", render: (row) => money(row.price_cents) },
+          {
+            key: "price_cents", label: "Price", align: "right",
+            render: (row) => {
+              const below = isBelowCost(row);
+              return h("div", { class: "col", style: { alignItems: "flex-end", gap: "2px" } },
+                h("span", { class: `num${below ? " strong" : ""}`, style: below ? { color: "var(--danger)" } : null }, money(row.price_cents)),
+                below ? badge("Below cost", "danger") : null);
+            },
+          },
           {
             key: "value", label: "Stock value", align: "right", priority: "low",
             render: (row) => h("span", {
@@ -431,8 +461,14 @@ export default async function inventoryView(ctx) {
     const marginPercent = summary?.margin_percent !== undefined
       ? summary.margin_percent
       : (stockValue ? Math.round((margin / stockValue) * 1000) / 10 : 0);
+    const belowCount = summary?.below_cost
+      ?? state.products.filter((product) => (product.cost_cents || 0) > (product.price_cents || 0)).length;
     kpiHost.appendChild(statCard({ compact: true, label: "Stock at cost", value: money(stockValue), icon: "cash", foot: `${trackedCount} tracked products` }));
-    kpiHost.appendChild(statCard({ compact: true, label: "Retail value", value: money(retailValue), icon: "trend", foot: `Potential margin ${money(margin)} · ${Number(marginPercent).toFixed(1)}%`, tone: "success" }));
+    kpiHost.appendChild(statCard({
+      compact: true, label: "Retail value", value: money(retailValue), icon: "trend",
+      foot: `Potential margin ${money(margin)} · ${Number(marginPercent).toFixed(1)}%${belowCount ? ` · ${belowCount} below cost` : ""}`,
+      tone: margin < 0 ? "danger" : "success",
+    }));
     kpiHost.appendChild(statCard({ compact: true, label: "Low stock", value: String(low), icon: "warn", foot: low ? "Reorder soon" : "All healthy", tone: low ? "warning" : "success" }));
     kpiHost.appendChild(statCard({ compact: true, label: "Out of stock", value: String(out), icon: "x", foot: out ? "Not sellable" : "All available", tone: out ? "danger" : "" }));
   }
