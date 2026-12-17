@@ -277,21 +277,11 @@ table.items th:last-child, table.items td:last-child { width: 60px; white-space:
 .terms { font-size: 8.6px; overflow-wrap: anywhere; }
 .flag { font-size: 9px; padding: 1px 6px; letter-spacing: .14em; }
 @media print {
-  /* 44mm column centred on the 58mm page: stays inside the ~48mm print head
-     even when the printer's dot origin is offset from the paper edge. */
-  .sheet { width: 44mm; margin: 0 auto; box-shadow: none; padding: 0; }
+  /* 48mm printable column centred on the 58mm page so the printer's edge never clips it. */
+  .sheet { width: 48mm; margin: 0 auto; box-shadow: none; padding: 0; }
   .sheet, .sheet * { color: #000 !important; }
   @page { size: 58mm auto; margin: 0; }
 }
-"""
-
-# The receipt popup prints itself; these screen-only buttons are a manual
-# fallback (and are hidden when printing).
-PRINT_BAR_CSS = """
-.print-bar { display: flex; justify-content: center; gap: 8px; padding: 12px 8px 0; font-family: "Segoe UI", Arial, sans-serif; }
-.print-bar button { font: 600 13px "Segoe UI", Arial, sans-serif; padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; cursor: pointer; box-shadow: 0 2px 6px rgba(15, 23, 42, .15); }
-.print-bar button.primary { background: #5b5bd6; border-color: #4b4bc0; color: #fff; }
-@media print { .print-bar { display: none !important; } }
 """
 
 
@@ -307,7 +297,7 @@ def _template_css(template: str, paper: str) -> str:
         # Retarget the base page rule, then layer the compact layout on top.
         css = css.replace("@page { size: 80mm auto; margin: 0; }", "@page { size: 58mm auto; margin: 0; }")
         css += NARROW_CSS
-    return css + PRINT_BAR_CSS
+    return css
 
 
 def _tax_breakdown(items) -> "OrderedDict[str, int]":
@@ -556,20 +546,7 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
         """
 
     title = f"{logotype} · {sale.number}"
-    # Printed from its own top-level window so the print CSS applies. The window
-    # is left open after printing: closing it can cancel the print job before
-    # the spooler has the receipt. The buttons are a manual fallback, hidden in
-    # the print output.
-    print_bar = (
-        '<div class="print-bar">'
-        '<button type="button" class="primary" onclick="window.print()">Print receipt</button>'
-        '<button type="button" onclick="window.close()">Close</button>'
-        "</div>"
-    ) if auto_print else ""
-    auto = (
-        '<script id="auto-print">window.addEventListener("load",function(){'
-        "setTimeout(function(){window.print()},60)})</script>"
-    ) if auto_print else ""
+    auto = "<script>window.addEventListener('load',function(){window.print()})</script>" if auto_print else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -579,7 +556,6 @@ def render_receipt(company, sale, *, auto_print: bool = False) -> str:
 <style>{_template_css(template, paper)}</style>
 </head>
 <body>
-{print_bar}
 {layout}
 {auto}
 </body>

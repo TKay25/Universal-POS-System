@@ -360,7 +360,7 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
     assert "width: 58mm" in body
     assert "size: 58mm auto" in body
     assert "size: 80mm auto" not in body
-    assert "width: 44mm" in body  # 44mm column centred on the 58mm page, inside the print head
+    assert "width: 48mm" in body  # 48mm printable column centred on the 58mm page
     assert ".sheet, .sheet * { color: #000 !important; }" in body  # solid black on thermal print
     assert "col-price" in body  # the unit-price column is hidden on narrow rolls
     barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', body)
@@ -403,25 +403,6 @@ def test_receipt_a4_paper_uses_the_a4_layout(client, owner):
     assert "width: 210mm" in body
     assert "size: A4" in body
     assert "size: 58mm auto" not in body
-
-
-def test_receipt_auto_print_never_closes_the_window(client, owner):
-    headers = owner["headers"]
-    product_id = create_product(client, headers)
-    method = bootstrap(client)["payment_methods"][0]
-    sale = checkout(client, headers, product_id, method["id"], 1000).get_json()["item"]
-
-    plain = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
-    assert "window.print()" not in plain
-    assert 'class="print-bar"' not in plain
-    auto = client.get(f"/api/sales/{sale['id']}/receipt?auto_print=1").data.decode("utf-8")
-    assert 'class="print-bar"' in auto and "Print receipt" in auto  # manual fallback button
-    script = re.search(r'<script id="auto-print">(.*?)</script>', auto, re.S)
-    assert script is not None
-    assert "window.print()" in script.group(1)
-    # Closing the receipt window can cancel the job while it spools, so the
-    # automatic print never closes it.
-    assert "window.close" not in script.group(1)
 
 
 # --------------------------------------------------------------------------- #

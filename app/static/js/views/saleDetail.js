@@ -12,8 +12,6 @@ import {
 } from "../core/ui.js";
 
 export function printReceipt(saleId) {
-  /* Receipts print from their own top-level window: printing an iframe drops
-     the @page 58mm paper rules, which cuts the right side off on thermal rolls. */
   const win = window.open(`/api/sales/${saleId}/receipt?auto_print=1`, "_blank", "width=440,height=800");
   if (!win) toast("Allow pop-ups to print receipts.", "warning");
 }
