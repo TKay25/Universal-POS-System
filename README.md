@@ -252,11 +252,9 @@ lists them — use this table instead.
   both. Company setup also captures the **VAT registration number** and **company
   registration number**; both print on receipts when present.
 - Receipts carry a Code 128 barcode (pure Python, no native deps).
-- **Direct receipt printing** — Settings → Receipts has a "Download launcher" button that
-  creates a Windows desktop shortcut opening the till in Edge/Chrome direct-print mode
-  (`--kiosk-printing`), so **Print receipt** goes straight to the default printer with no
-  print preview dialog. Printing in a normal browser window still works via the standard
-  preview, and offers the one-time launcher setup.
+- **Printing receipts** — **Print receipt** opens the receipt in its own window and brings
+  up the browser print dialog (pick the receipt printer and paper size once; the browser
+  remembers it). The receipt window also keeps Print receipt / Close buttons for reprinting.
 - **Barcode studio** (Catalog → Barcode studio, needs the Barcode module) mints in-store
   **EAN-13** codes in the GS1 *20–29* range — the block reserved for shop-internal numbering,
   so they can never clash with a manufacturer's barcode — and prints labels two ways:

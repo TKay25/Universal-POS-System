@@ -12,7 +12,6 @@ import { sectionCard, button, iconButton, table, badge, toast, alertBox, field, 
   switchControl, switchRow, modal, confirmDialog, formGrid, moneyInput, tagInput, emptyState, statusBadge,
   avatar, pagination, kvList, segmented, searchLoader } from "../core/ui.js";
 import { savePreferences, rememberPreference, posPreference } from "../core/prefs.js";
-import { downloadLauncher, openDirectPrintHelp } from "../core/print.js";
 
 export const SECTION_RENDERERS = {};
 
@@ -915,14 +914,7 @@ SECTION_RENDERERS.receipts = async (host) => {
               },
             }, "Receipt design saved.");
             refreshPreview();
-          })))),
-      card("Direct printing", "Send receipts straight to the printer, no preview",
-        h("div", { class: "col gap-3" },
-          h("div", { class: "small" },
-            "Windows shows a print preview in a normal browser window. The Universal POS launcher opens the till in direct-print mode so Print receipt goes straight to the default receipt printer."),
-          h("div", { class: "flex gap-2 wrap" },
-            button("Download launcher", { variant: "primary", icon: "download", onClick: () => downloadLauncher() }),
-            button("Setup guide", { icon: "help", onClick: () => openDirectPrintHelp() }))))),
+          }))))),
     h("div", { class: "receipt-preview" }, h("div", { class: "receipt-frame" }, frame))));
 };
 
