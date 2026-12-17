@@ -358,9 +358,10 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
 
     body = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
     assert "width: 58mm" in body
-    assert "size: 58mm auto" in body
-    assert "size: 80mm auto" not in body
-    assert "width: 48mm" in body  # 48mm printable column centred on the 58mm page
+    assert "size: 58mm 200mm" in body  # valid fallback @page size (Chrome drops `58mm auto`)
+    assert "size: 80mm 200mm" not in body
+    assert "roll-page-size" in body  # script pins the page to 58mm x the receipt height
+    assert "width: 44mm" in body  # 44mm column centred on the 58mm page, inside the print head
     assert ".sheet, .sheet * { color: #000 !important; }" in body  # solid black on thermal print
     assert "col-price" in body  # the unit-price column is hidden on narrow rolls
     barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', body)
@@ -368,9 +369,12 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
     narrow_width = float(barcode.group(1))
     assert narrow_width <= 170  # barcode shrinks to fit the ~48mm printable width
 
+    auto = client.get(f"/api/sales/{sale['id']}/receipt?auto_print=1").data.decode("utf-8")
+    assert "window.print()" in auto
+
     # The designer preview uses the same paper setting.
     preview = client.get("/api/company/receipt-preview", headers=headers).data.decode("utf-8")
-    assert "width: 58mm" in preview and "size: 58mm auto" in preview
+    assert "width: 58mm" in preview and "size: 58mm 200mm" in preview
 
     restored = client.patch(
         "/api/company/settings",
@@ -380,8 +384,9 @@ def test_receipt_lays_out_for_58mm_paper(client, owner):
     assert restored.status_code == 200
     wide = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
     assert "width: 80mm" in wide
-    assert "size: 80mm auto" in wide
-    assert "size: 58mm auto" not in wide
+    assert "size: 80mm 200mm" in wide
+    assert "size: 58mm 200mm" not in wide
+    assert "roll-page-size" in wide  # 80mm rolls get the same exact-height page
     assert "width: 72mm" in wide  # 72mm printable column centred on the 80mm page
     wide_barcode = re.search(r'<svg class="barcode"[^>]*width="([0-9.]+)"', wide)
     assert wide_barcode is not None and float(wide_barcode.group(1)) > narrow_width
@@ -402,7 +407,8 @@ def test_receipt_a4_paper_uses_the_a4_layout(client, owner):
     body = client.get(f"/api/sales/{sale['id']}/receipt").data.decode("utf-8")
     assert "width: 210mm" in body
     assert "size: A4" in body
-    assert "size: 58mm auto" not in body
+    assert "size: 58mm 200mm" not in body
+    assert "roll-page-size" not in body  # A4 keeps its own fixed page
 
 
 # --------------------------------------------------------------------------- #
