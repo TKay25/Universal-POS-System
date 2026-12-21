@@ -69,6 +69,8 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
     search: "",
     stockSearch: "",
     activitySearch: "",
+    searchFocus: null,
+    searchCaret: 0,
   };
 
   /* Which cached payload each tab paints from (Home and Reports share one). */
@@ -185,6 +187,7 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
       return;
     }
     state.tab = key;
+    state.searchFocus = null;
     renderTabs();
     scroll.scrollTop = 0;
     renderBody();
@@ -201,12 +204,20 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
     state.cache = {};
     state.token += 1;
     state.loading = {};
+    state.queued = {};
+    state.searchFocus = null;
     renderBody();
   }
 
   /* ---------- data ------------------------------------------------------ */
   async function load(key, fetcher, { silent = false } = {}) {
-    if (state.loading[key]) return;
+    if (state.loading[key]) {
+      // A newer request arrived while one is in flight: run the latest one
+      // once the current settles, so a search never sticks on an older term.
+      state.queued = state.queued || {};
+      state.queued[key] = { fetcher, silent };
+      return;
+    }
     state.loading[key] = true;
     const token = state.token;
     if (!silent) {
@@ -232,17 +243,35 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
       }
     } finally {
       state.loading[key] = false;
+      const next = state.queued?.[key];
+      if (next) {
+        delete state.queued[key];
+        if (state.token === token) load(key, next.fetcher, { silent: true });
+      }
     }
   }
 
   function renderBody() {
     clear(body);
-    if (state.tab === "home") return renderHome();
-    if (state.tab === "sales") return renderSales();
-    if (state.tab === "reports") return renderReports();
-    if (state.tab === "stock") return renderStock();
-    if (state.tab === "activity") return renderActivity();
-    return undefined;
+    if (state.tab === "home") renderHome();
+    else if (state.tab === "sales") renderSales();
+    else if (state.tab === "reports") renderReports();
+    else if (state.tab === "stock") renderStock();
+    else if (state.tab === "activity") renderActivity();
+    restoreSearchFocus();
+  }
+
+  /* The body is rebuilt on every render; when the rebuild came from typing in a
+     search box, put focus and the caret back where the user left them. */
+  function restoreSearchFocus() {
+    if (!state.searchFocus || state.searchFocus !== state.tab) return;
+    const input = body.querySelector("input[data-search-input]");
+    if (!input || document.activeElement === input) return;
+    input.focus({ preventScroll: true });
+    const caret = Math.max(0, Math.min(Number(state.searchCaret) || 0, input.value.length));
+    try {
+      input.setSelectionRange(caret, caret);
+    } catch (error) { /* not a text input */ }
   }
 
   /* ---------- home ------------------------------------------------------ */
@@ -391,14 +420,23 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
       class: "input",
       placeholder: "Search receipt or customer…",
       value: state.search,
+      dataset: { searchInput: "1" },
     }));
     search.addEventListener("input", () => {
       state.search = search.value.trim();
+      state.searchFocus = "sales";
+      state.searchCaret = search.selectionStart ?? search.value.length;
       clearTimeout(search._timer);
       search._timer = setTimeout(() => {
-        state.cache.sales = null;
-        renderBody();
+        load("sales", () => get("/sales", { ...range(), per_page: 25, q: state.search || undefined }), { silent: true });
       }, 260);
+    });
+    search.addEventListener("blur", () => {
+      // Focus moves to body when a re-render detaches the input; only a real
+      // focus change (input still connected afterwards) clears the restore.
+      setTimeout(() => {
+        if (search.isConnected && state.searchFocus === "sales") state.searchFocus = null;
+      }, 0);
     });
 
     const items = data.items || [];
@@ -543,11 +581,21 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
           moneyRow("Expected profit", summary.profit_cents, summary.profit_cents > 0))));
     }
 
-    const search = searchLoader(h("input", { class: "input", placeholder: "Search product, SKU or department…", value: state.stockSearch }));
+    const search = searchLoader(h("input", {
+      class: "input", placeholder: "Search product, SKU or department…", value: state.stockSearch,
+      dataset: { searchInput: "1" },
+    }));
     search.addEventListener("input", () => {
       state.stockSearch = search.value.trim();
+      state.searchFocus = "stock";
+      state.searchCaret = search.selectionStart ?? search.value.length;
       clearTimeout(search._timer);
       search._timer = setTimeout(renderBody, 200);
+    });
+    search.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (search.isConnected && state.searchFocus === "stock") state.searchFocus = null;
+      }, 0);
     });
 
     body.appendChild(h("section", { class: "mcard" },
@@ -586,14 +634,21 @@ export default function mobileAppView({ onOpenFullApp, onSignOut, onOpenTill } =
       class: "input",
       placeholder: "Search action, detail or person…",
       value: state.activitySearch,
+      dataset: { searchInput: "1" },
     }));
     search.addEventListener("input", () => {
       state.activitySearch = search.value.trim();
+      state.searchFocus = "activity";
+      state.searchCaret = search.selectionStart ?? search.value.length;
       clearTimeout(search._timer);
       search._timer = setTimeout(() => {
-        state.cache.activity = null;
-        renderBody();
+        load("activity", () => get("/activity", { ...range(), per_page: 30, q: state.activitySearch || undefined }), { silent: true });
       }, 280);
+    });
+    search.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (search.isConnected && state.searchFocus === "activity") state.searchFocus = null;
+      }, 0);
     });
     body.appendChild(h("section", { class: "mcard" },
       h("div", { class: "mcard__head" },

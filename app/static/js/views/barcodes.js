@@ -29,6 +29,12 @@ export default async function barcodesView() {
 
   const summaryHost = h("div", { class: "grid grid--kpi mb-4" });
   const productsHost = h("div");
+  /* The pick card is built once and only its list/counts are refreshed in
+     place, so the search box stays mounted (and focused) while typing. */
+  const pickSubtitle = h("span", {}, "Loading products…");
+  const pickActions = h("div", { class: "flex gap-2" });
+  const pickListHost = h("div", {},
+    h("div", { class: "loading-block" }, h("div", { class: "spinner" })));
   const setupBody = h("div", { class: "col gap-3" });
   const previewHost = h("div", { class: "bstudio__labels" });
 
@@ -48,6 +54,15 @@ export default async function barcodesView() {
     state.search = search.value.trim();
     loadProducts().catch((error) => toast(error.message, "error"));
   }, 250));
+
+  productsHost.appendChild(sectionCard({
+    title: "Pick products",
+    subtitle: pickSubtitle,
+    actions: pickActions,
+    body: h("div", { class: "bstudio__pick" },
+      h("div", { class: "bstudio__search" }, icon("search"), search),
+      pickListHost),
+  }));
 
   const selectedIds = () => [...state.selected];
 
@@ -100,7 +115,6 @@ export default async function barcodesView() {
   }
 
   function renderProducts() {
-    clear(productsHost);
     const term = state.search.toLowerCase();
     const rows = state.products.filter((row) => !term
       || `${row.name} ${row.sku || ""} ${row.barcode || ""}`.toLowerCase().includes(term));
@@ -126,38 +140,34 @@ export default async function barcodesView() {
         }));
     };
 
-    const list = rows.length
+    pickSubtitle.textContent = `${rows.length} shown · ${state.selected.size} selected`;
+    clear(pickActions);
+    pickActions.append(
+      button("Select missing", {
+        size: "sm", variant: "ghost", disabled: !missing.length,
+        onClick: () => {
+          state.selected = new Set(missing.map((row) => row.id));
+          renderProducts();
+          renderPreview();
+        },
+      }),
+      button("Clear", {
+        size: "sm", variant: "ghost", disabled: !state.selected.size,
+        onClick: () => {
+          state.selected.clear();
+          renderProducts();
+          renderPreview();
+        },
+      }),
+    );
+    clear(pickListHost);
+    pickListHost.appendChild(rows.length
       ? h("div", { class: "pick-list" }, rows.map(rowEl))
       : emptyState({
         icon: "box",
         title: state.search ? "Nothing matched" : "No products yet",
         text: state.search ? "Try another name, SKU or barcode." : "Add a product first, then mint its barcode here.",
-      });
-
-    productsHost.appendChild(sectionCard({
-      title: "Pick products",
-      subtitle: `${rows.length} shown · ${state.selected.size} selected`,
-      actions: h("div", { class: "flex gap-2" },
-        button("Select missing", {
-          size: "sm", variant: "ghost", disabled: !missing.length,
-          onClick: () => {
-            state.selected = new Set(missing.map((row) => row.id));
-            renderProducts();
-            renderPreview();
-          },
-        }),
-        button("Clear", {
-          size: "sm", variant: "ghost", disabled: !state.selected.size,
-          onClick: () => {
-            state.selected.clear();
-            renderProducts();
-            renderPreview();
-          },
-        })),
-      body: h("div", { class: "bstudio__pick" },
-        h("div", { class: "bstudio__search" }, icon("search"), search),
-        list),
-    }));
+      }));
   }
 
   async function generate(ids) {

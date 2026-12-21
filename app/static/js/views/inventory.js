@@ -59,6 +59,11 @@ export default async function inventoryView(ctx) {
 
   const kpiHost = h("div", { class: "grid grid--kpi mb-4" });
   const tabsHost = h("div");
+  /* Only the tabs rail and the content below the filter bar are rebuilt on a
+     render; the filter bar (and its search box) stays mounted so typing in it
+     never loses focus or the caret. */
+  const tabsRowHost = h("div");
+  const contentHost = h("div");
   el.appendChild(kpiHost);
   el.appendChild(tabsHost);
 
@@ -84,6 +89,7 @@ export default async function inventoryView(ctx) {
     h("div", { class: "report-toolbar__group" }, searchInput),
     levelsFilterGroup,
     h("div", { class: "report-toolbar__group report-toolbar__group--end" }, dateGroup));
+  tabsHost.append(tabsRowHost, filterBar, h("div", { class: "mt-4" }), contentHost);
 
   function reloadActive() {
     if (state.tab === "levels") render();
@@ -105,8 +111,8 @@ export default async function inventoryView(ctx) {
   };
 
   function render() {
-    clear(tabsHost);
-    tabsHost.appendChild(segmented([
+    clear(tabsRowHost);
+    tabsRowHost.appendChild(segmented([
       { value: "levels", label: "Stock levels", icon: "layers" },
       { value: "movements", label: "Movements", icon: "refresh" },
       ...(moduleOn("suppliers") ? [{ value: "suppliers", label: "Suppliers", icon: "truck" }] : []),
@@ -128,16 +134,15 @@ export default async function inventoryView(ctx) {
     levelsFilterGroup.style.display = state.tab === "levels" ? "" : "none";
     belowCostChip.classList.toggle("is-active", state.belowCostOnly);
     belowCostLabel.textContent = `Below cost (${belowCount})`;
-    tabsHost.appendChild(filterBar);
-    tabsHost.appendChild(h("div", { class: "mt-4" }));
+    clear(contentHost);
     if (state.tab === "levels" && !state.loaded) {
-      tabsHost.appendChild(h("div", { class: "loading-block" }, h("div", { class: "spinner" }), h("span", {}, "Loading stock")));
+      contentHost.appendChild(h("div", { class: "loading-block" }, h("div", { class: "spinner" }), h("span", {}, "Loading stock")));
       return;
     }
-    if (state.tab === "levels") tabsHost.appendChild(levelsCard());
-    if (state.tab === "levels") tabsHost.appendChild(fundingCard());
-    if (state.tab === "movements") tabsHost.appendChild(movementsCard());
-    if (state.tab === "suppliers") tabsHost.appendChild(suppliersCard());
+    if (state.tab === "levels") contentHost.appendChild(levelsCard());
+    if (state.tab === "levels") contentHost.appendChild(fundingCard());
+    if (state.tab === "movements") contentHost.appendChild(movementsCard());
+    if (state.tab === "suppliers") contentHost.appendChild(suppliersCard());
   }
 
   function matches(row, fields) {
