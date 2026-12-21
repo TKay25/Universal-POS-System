@@ -283,6 +283,11 @@ lists them — use this table instead.
   stock still on hand (future FIFO cost, stock value and the Inventory ledger follow), keeps
   past sales at the cost they were recorded at, and the activity log spells out every
   `from → to` change. Fully sold layers stay visible but locked.
+- **No buying above selling when stock comes in** — Receive stock and Change stock flag the
+  buying or selling price and hold the save whenever the selling price is below the buying
+  price on the form or below any FIFO layer still on hand. The warning lists the offending
+  layers and offers **Edit FIFO buying prices** right there, so the layer or the form's
+  buying/selling price is amended before anything is saved.
 - **Where the money came from** — every purchase also records its **funding source**:
   *profits from sales* or a *capital injection* (owner, loan or investor). Inventory's
   **Stock funding** card shows the split, the amount behind each source and the latest

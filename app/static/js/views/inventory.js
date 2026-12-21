@@ -2,7 +2,7 @@
 
 import { h, clear, debounce } from "../core/dom.js";
 import { icon, productIcon } from "../core/icons.js";
-import { money, qty as fmtQty, dateTime, isoDay, toCents } from "../core/fmt.js";
+import { money, qty as fmtQty, dateTime, toCents } from "../core/fmt.js";
 import { get, post, patch, del, downloadFile } from "../core/http.js";
 import { hasPerm, moduleOn, moduleConfig } from "../core/store.js";
 import { announceCatalogChange } from "../core/events.js";
@@ -11,7 +11,7 @@ import { pageHeader, sectionCard, button, iconButton, table, pagination, badge, 
   fundingPicker,
   moneyInput, searchLoader } from "../core/ui.js";
 import { openProductForm, openMoveProduct, openAdjustStock, openCategoriesManager,
-  printProductLabel } from "./productForms.js";
+  printProductLabel, openFifoLayers, fifoPriceConflict, fifoConflictPanel } from "./productForms.js";
 
 export default async function inventoryView(ctx) {
   const el = h("div");
@@ -26,6 +26,14 @@ export default async function inventoryView(ctx) {
   const canManageStock = hasPerm("inventory.manage");
   const canEditFifo = canManageProducts || canManageStock;
   const refresh = () => loadProducts();
+  const openFifoLayersFor = (product, afterSave = null) => openFifoLayers({
+    product,
+    onSaved: () => {
+      announceCatalogChange("product");
+      refresh();
+      afterSave?.();
+    },
+  });
 
   const catalogActions = [
     button("Export", { icon: "download", onClick: async () => {
@@ -200,7 +208,7 @@ export default async function inventoryView(ctx) {
                       class: "tiny dim num", type: "button",
                       title: `${fifoTitle} — click to edit FIFO buying prices`,
                       style: { background: "none", border: 0, padding: 0, font: "inherit", cursor: "pointer", textDecoration: "underline dotted" },
-                      onClick: (event) => { event.stopPropagation(); openFifoLayers(row); },
+                      onClick: (event) => { event.stopPropagation(); openFifoLayersFor(row); },
                     }, `FIFO ${money(fifo)}`)
                     : h("span", { class: "tiny dim num", title: fifoTitle }, `FIFO ${money(fifo)}`))
                   : null);
@@ -369,7 +377,7 @@ export default async function inventoryView(ctx) {
         ? { label: "Set exact count", icon: "sliders", onClick: () => openAdjustStock({ product, initialTab: "set", onSaved: refresh }) }
         : null,
       canEditFifo
-        ? { label: "FIFO buying prices", icon: "coins", onClick: () => openFifoLayers(product) }
+        ? { label: "FIFO buying prices", icon: "coins", onClick: () => openFifoLayersFor(product) }
         : null,
       canManageProducts
         ? { label: "Move to department / category", icon: "layers", onClick: async () => {
@@ -419,164 +427,6 @@ export default async function inventoryView(ctx) {
         } }
         : null,
     ].filter(Boolean));
-  }
-
-  /* --------------------------------------------------------------------- */
-  /* FIFO buying prices                                                     */
-  /* --------------------------------------------------------------------- */
-  const LAYER_SOURCES = {
-    opening: "Opening stock", receive: "Received", return: "Returned",
-    correction: "Correction", adjustment: "Adjustment", count: "Stock count",
-    wastage: "Wastage", transfer: "Transfer",
-  };
-
-  function openFifoLayers(product) {
-    if (!canEditFifo) return;
-    const errorHost = h("div");
-    const summaryHost = h("div");
-    const tableHost = h("div", {},
-      h("div", { class: "loading-block" }, h("div", { class: "spinner" }), h("span", {}, "Loading cost layers")));
-    let rows = [];
-    let info = product;
-    let instance;
-
-    const metric = (label, value) => h("div", { class: "mstat" },
-      h("span", { class: "mstat__label" }, label),
-      h("span", { class: "mstat__value" }, value));
-
-    function renderSummary() {
-      let qty = 0;
-      let value = 0;
-      let openLayers = 0;
-      for (const row of rows) {
-        if (!row.layer.editable) continue;
-        openLayers += 1;
-        const left = Number(row.layer.qty_remaining) || 0;
-        const cents = toCents(row.priceInput.value);
-        qty += left;
-        value += left * cents;
-        row.valueCell.textContent = money(Math.round(left * cents));
-      }
-      clear(summaryHost);
-      summaryHost.appendChild(h("div", { class: "mstats" },
-        metric("Stock on hand", fmtQty(info.stock_qty ?? 0)),
-        metric("FIFO stock value", money(Math.round(value))),
-        metric("Average buying price", qty > 0 ? money(Math.round(value / qty)) : "—"),
-        metric("Open layers", String(openLayers))));
-    }
-
-    function build(data) {
-      info = data.product || info;
-      rows = [];
-      clear(tableHost);
-      const items = data.items || [];
-      if (!items.length) {
-        tableHost.appendChild(alertBox(
-          "No FIFO cost layers yet. Receiving stock creates a layer at the buying price you enter.", "info"));
-        renderSummary();
-        return;
-      }
-      const body = h("tbody");
-      const ordered = [...items.filter((layer) => layer.editable), ...items.filter((layer) => !layer.editable)];
-      for (const layer of ordered) {
-        const editable = Boolean(layer.editable);
-        const priceInput = moneyInput({
-          value: (Number(layer.unit_cost_cents || 0) / 100).toFixed(2),
-          className: "input--sm", disabled: !editable,
-        });
-        const dateInput = h("input", {
-          class: "input input--sm", type: "date", disabled: !editable,
-          value: layer.received_at ? isoDay(new Date(layer.received_at)) : "",
-        });
-        const referenceInput = textInput({
-          value: layer.reference || "", placeholder: "Invoice / note",
-          className: "input--sm", disabled: !editable,
-        });
-        const valueCell = h("span", { class: "num" }, "—");
-        body.appendChild(h("tr", { class: editable ? "" : "dim" },
-          h("td", {}, h("div", { class: "col gap-1" }, dateInput,
-            h("span", { class: "tiny dim" }, LAYER_SOURCES[layer.source] || layer.source || ""))),
-          h("td", {}, h("div", { class: "col" },
-            h("span", { class: "num strong" }, `${fmtQty(layer.qty_remaining)} left`),
-            h("span", { class: "tiny dim num" }, `of ${fmtQty(layer.qty_received)} received`),
-            editable ? null : badge("Used up"))),
-          h("td", { class: "num" }, priceInput),
-          h("td", { class: "num" }, valueCell),
-          h("td", {}, referenceInput)));
-        const row = { layer, priceInput, dateInput, referenceInput, valueCell };
-        rows.push(row);
-        if (editable) priceInput.addEventListener("input", renderSummary);
-      }
-      tableHost.appendChild(h("div", { class: "table-wrap" },
-        h("table", { class: "table table--compact" },
-          h("thead", {}, h("tr", {},
-            h("th", {}, "Received"), h("th", {}, "Quantity"),
-            h("th", { class: "num" }, "Buying price"),
-            h("th", { class: "num" }, "Stock value"),
-            h("th", {}, "Reference"))),
-          body)));
-      renderSummary();
-    }
-
-    async function save() {
-      clear(errorHost);
-      const payload = [];
-      for (const row of rows) {
-        if (!row.layer.editable) continue;
-        const raw = String(row.priceInput.value ?? "").trim();
-        if (raw === "") {
-          errorHost.appendChild(alertBox("Enter a buying price for every layer, or cancel to leave them unchanged.", "danger"));
-          row.priceInput.focus();
-          return;
-        }
-        const entry = { id: row.layer.id };
-        if (toCents(raw) !== Number(row.layer.unit_cost_cents || 0)) entry.buying_price = raw;
-        const originalDate = row.layer.received_at ? isoDay(new Date(row.layer.received_at)) : "";
-        if (row.dateInput.value && row.dateInput.value !== originalDate) entry.received_at = row.dateInput.value;
-        const ref = row.referenceInput.value.trim();
-        if (ref !== String(row.layer.reference || "").trim()) entry.reference = ref;
-        if (Object.keys(entry).length > 1) payload.push(entry);
-      }
-      if (!payload.length) {
-        toast("No changes to save.", "info");
-        instance.close();
-        return;
-      }
-      saveBtn.setLoading(true);
-      try {
-        await patch(`/products/${product.id}/layers`, { layers: payload });
-        toast("FIFO buying prices updated.", "success");
-        instance.close();
-        announceCatalogChange("product");
-        loadProducts().catch(() => {});
-      } catch (error) {
-        clear(errorHost);
-        errorHost.appendChild(alertBox(error.message, "danger"));
-        toast(error.message, "error", "FIFO buying prices not saved");
-      } finally {
-        saveBtn.setLoading(false);
-      }
-    }
-
-    const saveBtn = button("Save changes", { variant: "primary", icon: "check", onClick: save });
-    saveBtn.disabled = true;
-    instance = modal({
-      title: "FIFO buying prices",
-      subtitle: product.name,
-      size: "lg",
-      body: h("div", { class: "col gap-3" }, errorHost, summaryHost, tableHost,
-        h("div", { class: "tiny dim" },
-          "Each layer is a batch of stock at the buying price it arrived at. FIFO sells the oldest layer first, so correcting a price here changes the stock value and the profit on future sales — past sales keep the cost they were recorded at.")),
-      footer: [button("Cancel", { onClick: () => instance.close() }), saveBtn],
-    });
-
-    get(`/products/${product.id}/layers`).then((data) => {
-      build(data);
-      saveBtn.disabled = false;
-    }).catch((error) => {
-      clear(tableHost);
-      tableHost.appendChild(alertBox(error.message || "Could not load the FIFO cost layers.", "danger"));
-    });
   }
 
   async function loadFunding() {
@@ -775,6 +625,70 @@ export default async function inventoryView(ctx) {
     const reference = textInput({ placeholder: "Invoice / delivery note" });
     const note = textInput({ placeholder: "e.g. Weekly coffee delivery" });
     const errorHost = h("div");
+    const conflictHost = h("div");
+    let layerCache = { productId: 0, items: [], loaded: false };
+    let conflict = { dearer: [], formAbove: false, active: false };
+    let receiveBtn = null;
+
+    const selectedProduct = () => state.products.find((row) => row.id === Number(productSelect.value)) || null;
+
+    /* A selling price under any FIFO layer's buying price, or a buying price
+       above the selling price, would sell at a loss: flag it and hold the save
+       until the FIFO layer or the price on this form is amended. */
+    function evaluateConflict() {
+      const chosen = selectedProduct();
+      const sellRaw = sellingPrice.value.trim();
+      const sellCents = chosen
+        ? (sellRaw !== "" ? toCents(sellRaw) : Number(chosen.price_cents || 0))
+        : 0;
+      const buyCents = buyingPrice.value.trim() === "" ? null : toCents(buyingPrice.value);
+      const layers = chosen && layerCache.productId === chosen.id ? layerCache.items : [];
+      conflict = chosen
+        ? fifoPriceConflict(layers, sellCents, buyCents)
+        : { dearer: [], formAbove: false, active: false };
+      const formAbove = Boolean(chosen && conflict.formAbove);
+      const layersBelow = Boolean(chosen && conflict.dearer.length);
+      buyingPrice.classList.toggle("input--error", formAbove);
+      sellingPrice.classList.toggle("input--error", layersBelow);
+      buyingPrice.closest(".field")?.classList.toggle("is-flagged", formAbove);
+      sellingPrice.closest(".field")?.classList.toggle("is-flagged", layersBelow);
+      clear(conflictHost);
+      const panel = fifoConflictPanel({
+        conflict,
+        sellingCents: sellCents,
+        buyCents,
+        hint: "Before saving, amend the FIFO layer prices or change the buying or selling price on this form.",
+        onEdit: chosen ? () => openFifoLayersFor(chosen, () => loadLayers(chosen.id, { force: true })) : null,
+      });
+      if (panel) conflictHost.appendChild(panel);
+      if (receiveBtn) {
+        receiveBtn.disabled = Boolean(conflict.active);
+        receiveBtn.title = conflict.active ? "Fix the buying price conflict before receiving stock." : "";
+      }
+    }
+
+    async function loadLayers(productId, { force = false } = {}) {
+      if (!productId) {
+        layerCache = { productId: 0, items: [], loaded: true };
+        evaluateConflict();
+        return;
+      }
+      if (!force && layerCache.productId === productId && layerCache.loaded) {
+        evaluateConflict();
+        return;
+      }
+      const mine = { productId, items: [], loaded: false };
+      layerCache = mine;
+      try {
+        const data = await get(`/products/${productId}/layers`);
+        if (layerCache !== mine) return;
+        mine.items = data.items || [];
+      } catch (error) {
+        if (layerCache !== mine) return;
+      }
+      mine.loaded = true;
+      evaluateConflict();
+    }
 
     const syncSelection = () => {
       const term = search.value.trim().toLowerCase();
@@ -782,10 +696,17 @@ export default async function inventoryView(ctx) {
       const match = state.products.find((row) => (row.name || "").toLowerCase() === term
         || (row.sku || "").toLowerCase() === term
         || (row.barcode || "") === term);
-      if (match) productSelect.value = String(match.id);
+      if (match) {
+        const changed = productSelect.value !== String(match.id);
+        productSelect.value = String(match.id);
+        if (changed) loadLayers(match.id);
+      }
     };
     search.addEventListener("input", syncSelection);
     search.addEventListener("change", syncSelection);
+    productSelect.addEventListener("change", () => loadLayers(Number(productSelect.value) || 0));
+    buyingPrice.addEventListener("input", evaluateConflict);
+    sellingPrice.addEventListener("input", evaluateConflict);
 
     get("/company/suppliers").then((data) => {
       for (const row of data.items || []) supplier.appendChild(h("option", { value: row.id }, row.name));
@@ -807,6 +728,14 @@ export default async function inventoryView(ctx) {
       if (buyingPrice.value === "") {
         errorHost.appendChild(alertBox("Enter the buying price for this delivery.", "danger"));
         buyingPrice.focus();
+        return;
+      }
+      if (!layerCache.loaded || layerCache.productId !== Number(productSelect.value)) {
+        await loadLayers(Number(productSelect.value));
+      }
+      evaluateConflict();
+      if (conflict.active) {
+        errorHost.appendChild(alertBox("Fix the buying price conflict before receiving this stock.", "danger"));
         return;
       }
       if (!funding.value()) {
@@ -838,11 +767,12 @@ export default async function inventoryView(ctx) {
       }
     }
 
+    receiveBtn = button("Receive stock", { variant: "primary", icon: "plus", onClick: submit });
     const instance = modal({
       title: "Receive stock",
       subtitle: "Add a delivery to a product you already sell",
       size: "md",
-      body: h("div", { class: "col gap-3" }, errorHost,
+      body: h("div", { class: "col gap-3" }, errorHost, conflictHost,
         field({ label: "Find product", control: search, hint: "Type a name, SKU or barcode - the match is selected for you." }),
         field({ label: "Product", control: productSelect, required: true }),
         formGrid([
@@ -861,9 +791,11 @@ export default async function inventoryView(ctx) {
             openCreateProduct();
           } })),
         suggestionList),
-      footer: [button("Cancel", { onClick: () => instance.close() }),
-        button("Receive stock", { variant: "primary", icon: "plus", onClick: submit })],
+      footer: [button("Cancel", { onClick: () => instance.close() }), receiveBtn],
     });
+
+    evaluateConflict();
+    if (product?.id) loadLayers(product.id);
   }
 
   function openBulkModal() {
