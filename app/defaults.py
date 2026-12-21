@@ -46,9 +46,9 @@ DEFAULT_ROLES: list[dict] = [
     },
     {
         "name": "Cashier",
-        "description": "Sells and looks after customers at the till.",
+        "description": "Sells at the till, runs the cash drawer and follows the activity log.",
         "system": False,
-        "permissions": ["pos.sell", "customers.manage", "shifts.manage"],
+        "permissions": ["pos.sell", "shifts.manage", "audit.view"],
     },
     {
         "name": "Accountant",

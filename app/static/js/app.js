@@ -479,6 +479,14 @@ function isAllowed(route) {
   return true;
 }
 
+/* Whether the signed-in role may open a path — keeps palette quick actions that
+   point at another tab out of reach for restricted roles like Cashier. */
+function canOpenPath(path) {
+  const clean = String(path || "").split("?")[0];
+  const route = routes.find((row) => row.match.test(clean));
+  return route ? isAllowed(route) : false;
+}
+
 function navModel() {
   const groups = [];
   if (isDeveloper() && !impersonating()) {
@@ -525,7 +533,7 @@ function navModel() {
   if (ops.length) groups.push({ label: "Insights", items: ops });
 
   const admin = [];
-  if (hasAny("settings.manage", "users.manage", "audit.view")) {
+  if (hasAny("settings.manage", "users.manage")) {
     admin.push({ label: "Settings", path: "/settings", icon: "settings" });
   }
   if (isDeveloper()) admin.push({ label: "Developer console", path: "/developer", icon: "shield" });
@@ -1051,12 +1059,15 @@ function openPalette() {
     }).catch(() => {});
   }
   actions.push(
-    { label: "Open the till", hint: "Action", icon: "cart", run: () => router?.go("/pos") },
-    { label: "Start a new sale", hint: "Action", icon: "plus", run: () => router?.go("/pos") },
-    { label: "Add a product", hint: "Action", icon: "box", run: () => router?.go("/inventory") },
-    { label: "Departments", hint: "Catalog", icon: "layers", run: () => router?.go("/departments") },
-    { label: "Lay-bys", hint: "Selling", icon: "wallet", run: () => router?.go("/laybys") },
-    { label: "Open reports", hint: "Action", icon: "chart", run: () => router?.go("/reports") },
+    ...[
+      { label: "Open the till", hint: "Action", icon: "cart", path: "/pos" },
+      { label: "Start a new sale", hint: "Action", icon: "plus", path: "/pos" },
+      { label: "Add a product", hint: "Action", icon: "box", path: "/inventory" },
+      { label: "Departments", hint: "Catalog", icon: "layers", path: "/departments" },
+      { label: "Lay-bys", hint: "Selling", icon: "wallet", path: "/laybys" },
+      { label: "Open reports", hint: "Action", icon: "chart", path: "/reports" },
+    ].filter((action) => canOpenPath(action.path))
+      .map((action) => ({ label: action.label, hint: action.hint, icon: action.icon, run: () => router?.go(action.path) })),
     ...(moduleOn("barcode") && hasPerm("products.manage")
       ? [{ label: "Barcode studio", hint: "Catalog", icon: "barcode", run: () => router?.go("/barcodes") }]
       : []),

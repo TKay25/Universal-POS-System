@@ -361,6 +361,14 @@ def create_app(config_object: type = Config, **overrides) -> Flask:
                         except Exception as error:  # pragma: no cover - data issues
                             app.logger.warning("Accounting setup failed for company %s: %s", company.id, error)
                             db.session.rollback()
+                        try:
+                            from app.services.provisioning import sync_cashier_role
+
+                            if sync_cashier_role(company):
+                                db.session.commit()
+                        except Exception as error:  # pragma: no cover - data issues
+                            app.logger.warning("Cashier role sync failed for company %s: %s", company.id, error)
+                            db.session.rollback()
                 return
             except OperationalError as error:  # pragma: no cover - network/db startup
                 last_error = error

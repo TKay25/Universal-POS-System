@@ -4,7 +4,7 @@ import { h, clear } from "../core/dom.js";
 import { icon, productIcon } from "../core/icons.js";
 import { money, number, date, isoDay, addDays } from "../core/fmt.js";
 import { get, post } from "../core/http.js";
-import { settings, preferences, hasPerm, moduleOn, currentUser, companyName } from "../core/store.js";
+import { settings, preferences, hasPerm, hasAny, moduleOn, currentUser, companyName } from "../core/store.js";
 import { branchQuery, branchScope } from "../core/branch.js";
 import {
   pageHeader, statCard, sectionCard, button, table, statusBadge, badge, toast, loadingBlock,
@@ -99,6 +99,8 @@ export default async function dashboardView(ctx) {
   function render() {
     clear(el);
     const user = currentUser();
+    const canReport = hasPerm("reports.view");
+    const canSeeInventory = moduleOn("inventory") && hasAny("inventory.manage", "products.manage");
     const personalWidgets = preferences().dashboard_widgets;
     const widgets = new Set(
       Array.isArray(personalWidgets) ? personalWidgets : settings()?.dashboard?.widgets || [
@@ -112,7 +114,7 @@ export default async function dashboardView(ctx) {
       title: `${greeting()}, ${user.full_name.split(" ")[0]}`,
       subtitle: `${companyName()} · ${scope.all ? "All branches · " : `${scope.label} · `}${date(new Date(), { year: true })}`,
       actions: [
-        button("Reports", { icon: "chart", onClick: () => ctx.navigate("/reports") }),
+        canReport ? button("Reports", { icon: "chart", onClick: () => ctx.navigate("/reports") }) : null,
         hasPerm("pos.sell") && !scope.all
           ? button("New sale", { variant: "primary", icon: "plus", onClick: () => ctx.navigate("/pos") })
           : null,
@@ -123,7 +125,7 @@ export default async function dashboardView(ctx) {
       el.appendChild(renderOnboarding(onboarding));
     }
 
-    if (hasPerm("reports.view")) el.appendChild(periodChips());
+    if (canReport) el.appendChild(periodChips());
 
     for (const announcement of today.announcements || []) {
       el.appendChild(h("div", { class: "banner-stack" }, alertBox(announcement.title, announcement.level === "critical" ? "danger" : announcement.level === "warning" ? "warning" : "info")));
@@ -161,7 +163,7 @@ export default async function dashboardView(ctx) {
         label: "Low stock", value: number(lowStockCount), icon: "layers",
         foot: lowStockCount ? "Needs attention" : "Everything stocked",
         tone: lowStockCount ? "warning" : "success",
-        onClick: moduleOn("inventory") ? () => ctx.navigate("/inventory") : null,
+        onClick: canSeeInventory ? () => ctx.navigate("/inventory") : null,
       }));
     }
     if (kpis.length) el.appendChild(h("div", { class: "grid grid--kpi mb-4" }, kpis));
@@ -170,7 +172,7 @@ export default async function dashboardView(ctx) {
 
     const grid = h("div", { class: "grid grid--dash" });
 
-    if (widgets.has("sales_chart")) {
+    if (canReport && widgets.has("sales_chart")) {
       const series = overview.series || [];
       grid.appendChild(h("div", { class: "span-8" }, sectionCard({
         title: "Sales trend",
@@ -187,7 +189,7 @@ export default async function dashboardView(ctx) {
       })));
     }
 
-    if (widgets.has("payment_mix")) {
+    if (canReport && widgets.has("payment_mix")) {
       const mixes = (overview.payment_mix || []).slice(0, 6);
       grid.appendChild(h("div", { class: "span-4" }, sectionCard({
         title: "Payment mix",
@@ -207,7 +209,7 @@ export default async function dashboardView(ctx) {
       })));
     }
 
-    if (widgets.has("top_products")) {
+    if (canReport && widgets.has("top_products")) {
       grid.appendChild(h("div", { class: "span-4" }, sectionCard({
         title: "Top products",
         subtitle: "By quantity sold",
@@ -218,7 +220,7 @@ export default async function dashboardView(ctx) {
       })));
     }
 
-    if (widgets.has("category_mix")) {
+    if (canReport && widgets.has("category_mix")) {
       grid.appendChild(h("div", { class: "span-4" }, sectionCard({
         title: "Category mix",
         subtitle: "Revenue contribution",
@@ -228,7 +230,7 @@ export default async function dashboardView(ctx) {
       })));
     }
 
-    if (widgets.has("hourly_heat")) {
+    if (canReport && widgets.has("hourly_heat")) {
       grid.appendChild(h("div", { class: "span-4" }, sectionCard({
         title: "Busiest hours",
         subtitle: "Transactions by hour",
@@ -273,7 +275,7 @@ export default async function dashboardView(ctx) {
               h("div", { class: "truncate strong small" }, product.name),
               h("div", { class: "tiny dim" }, product.sku || "No SKU")),
             badge(`${number(product.stock_qty, 0)} left`, product.stock_qty <= 0 ? "danger" : "warning"))),
-          moduleOn("inventory")
+          canSeeInventory
             ? h("div", { style: { padding: "10px 16px" } }, button("Manage inventory", { size: "sm", variant: "soft", block: true, onClick: () => ctx.navigate("/inventory") }))
             : null),
       })));

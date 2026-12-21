@@ -218,6 +218,10 @@ lists them — use this table instead.
 - **Roles & permissions** — the first user of a company becomes **Administrator**. Admins
   appoint staff, add/remove ordinary users, edit stock and settings. Administrators cannot
   remove other administrators; only platform staff can.
+- **Cashier role** — the built-in Cashier role sees six tabs: **Dashboard, Point of sale,
+  Sales, Lay-bys, Cash drawer** and **Activity log**. Boot sync keeps existing Cashier roles
+  to that tab set (till extras like refunds or discounts stay as configured), and cashiers
+  can still search and add a customer at the till without the Customers tab.
 - **Inviting a teammate** — Settings → Team → *Add teammate* asks for name, email,
   **WhatsApp number** and role (the number feeds the 6pm executive summary) and can be
   edited later. Emails are unique across the whole platform, so inviting an address that

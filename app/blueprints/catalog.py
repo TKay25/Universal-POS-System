@@ -1700,7 +1700,8 @@ def lookup_customer():
 @bp.post("/customers")
 @login_required
 @company_required
-@permission_required("customers.manage")
+# Sellers can add a customer from the till without seeing the Customers tab.
+@permission_required("customers.manage", "pos.sell")
 def create_customer():
     company = current_company()
     cfg = company.module_config("customers")

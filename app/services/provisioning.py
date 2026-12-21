@@ -15,6 +15,33 @@ from app.utils import slugify, unique_slug, utcnow
 DEFAULT_VAT_NAME = "VAT 15.5%"
 DEFAULT_VAT_RATE = 15.5
 
+# A cashier's tabs are Dashboard, Point of sale, Sales, Lay-bys, Cash drawer and
+# Activity log. Those come from the permissions below; any other tab-granting
+# permission is stripped so the sidebar stays to that set.
+CASHIER_REQUIRED_PERMISSIONS = ("pos.sell", "shifts.manage", "audit.view")
+CASHIER_BLOCKED_PERMISSIONS = (
+    "products.manage", "inventory.manage", "customers.manage",
+    "reports.view", "accounting.view", "settings.manage", "users.manage",
+)
+
+
+def sync_cashier_role(company) -> bool:
+    """Keep the built-in Cashier role to the tabs a cashier is allowed to see.
+
+    Called on boot for every workspace, so existing Cashier roles pick up the
+    restricted tab set too. Capability permissions outside the tab list (refunds,
+    discounts, overrides) are left as the owner configured them.
+    """
+    role = Role.query.filter_by(company_id=company.id, name="Cashier").first()
+    if role is None:
+        return False
+    perms = set(role.permissions or [])
+    wanted = (perms - set(CASHIER_BLOCKED_PERMISSIONS)) | set(CASHIER_REQUIRED_PERMISSIONS)
+    if wanted == perms:
+        return False
+    role.permissions = sorted(wanted)
+    return True
+
 
 def provision_company(
     name: str,

@@ -1612,3 +1612,70 @@ def test_timezone_helpers_use_harare(app):
         # 12:00 UTC is 14:00 in Harare (CAT, UTC+2).
         assert to_local(datetime(2024, 1, 15, 12, 0), None).hour == 14
         assert to_local(datetime(2024, 1, 15, 22, 30), None).date() == datetime(2024, 1, 16).date()
+
+
+def test_cashier_role_keeps_only_till_sales_laybys_drawer_and_activity(client, owner):
+    """Cashiers see Dashboard, Point of sale, Sales, Lay-bys, Cash drawer, Activity log."""
+    headers = owner["headers"]
+    roles = client.get("/api/company/roles", headers=headers).get_json()["items"]
+    cashier_role = next(role for role in roles if role["name"] == "Cashier")
+    assert set(cashier_role["permissions"]) == {"pos.sell", "shifts.manage", "audit.view"}
+
+    created = client.post(
+        "/api/company/users",
+        json={
+            "full_name": "Till Tabs",
+            "email": "till-tabs@test.dev",
+            "password": "Password!1",
+            "role_id": cashier_role["id"],
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.get_json()
+
+    # Set up the sale as the owner, then switch the client session to the cashier.
+    product = make_product(client, headers, name="Till Bread", sku="TILL-1", barcode="900000031")
+    method = bootstrap(client)["payment_methods"][0]
+
+    cashier = login(client, "till-tabs@test.dev", "Password!1")
+    changed = client.post("/api/auth/password", json={"new_password": "TillTabs!9"}, headers=cashier)
+    assert changed.status_code == 200, changed.get_json()
+
+    session = client.get("/api/auth/session", headers=cashier).get_json()
+    perms = set(session["user"]["permissions"])
+    assert {"pos.sell", "shifts.manage", "audit.view"} <= perms
+    for closed in ("products.manage", "inventory.manage", "customers.manage", "reports.view",
+                   "accounting.view", "settings.manage", "users.manage"):
+        assert closed not in perms
+
+    # The tabs cashiers keep all answer: till, sales, lay-bys, cash drawer, activity log.
+    sold = checkout(client, cashier, product["id"], method["id"], 12000)
+    assert sold.status_code == 201, sold.get_json()
+    assert client.get("/api/sales", headers=cashier).status_code == 200
+    assert client.get("/api/shifts", headers=cashier).status_code == 200
+    assert client.get("/api/activity", headers=cashier).status_code == 200
+
+    # Every other tab stays shut; the till can still add a customer without Customers access.
+    assert client.get("/api/reports/overview", headers=cashier).status_code == 403
+    assert client.get("/api/company/settings", headers=cashier).status_code == 403
+    assert client.post("/api/products", json={"name": "Nope", "price": "1.00"}, headers=cashier).status_code == 403
+    added = client.post("/api/customers", json={"name": "Till Customer", "phone": "0771000111"}, headers=cashier)
+    assert added.status_code == 201, added.get_json()
+
+
+def test_cashier_role_sync_strips_extra_tabs_on_existing_workspaces(client, owner, app):
+    """Boot sync brings an existing Cashier role back to the restricted tab set."""
+    from app.extensions import db
+    from app.models import Company, Role
+    from app.services.provisioning import sync_cashier_role
+
+    company_id = owner["company"]["id"]
+    with app.app_context():
+        role = Role.query.filter_by(company_id=company_id, name="Cashier").first()
+        role.permissions = ["pos.sell", "customers.manage", "shifts.manage", "reports.view", "sales.refund"]
+        db.session.commit()
+        company = db.session.get(Company, company_id)
+        assert sync_cashier_role(company) is True
+        db.session.commit()
+        assert set(role.permissions) == {"pos.sell", "shifts.manage", "audit.view", "sales.refund"}
+        assert sync_cashier_role(company) is False
