@@ -1189,6 +1189,111 @@ def test_fifo_costing_uses_the_oldest_buying_prices(client, owner):
     assert "buying price" in missing_price.get_json()["error"]["message"].lower()
 
 
+def test_fifo_buying_prices_are_editable_per_layer(client, owner):
+    """Every FIFO layer's buying price can be corrected from Inventory."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Masking Tape", sku="FIFO-EDIT",
+                           barcode="900000011", stock_qty=0, price="10.00", cost="0.00")
+    for qty, price, note in ((10, "5.00", "First delivery"), (10, "7.00", "Second delivery")):
+        received = client.post(
+            f"/api/products/{product['id']}/stock",
+            json={"mode": "delta", "qty": qty, "reason": "receive", "note": note, "buying_price": price},
+            headers=headers,
+        )
+        assert received.status_code == 200, received.get_json()
+
+    listed = client.get(f"/api/products/{product['id']}/layers", headers=headers)
+    assert listed.status_code == 200, listed.get_json()
+    data = listed.get_json()
+    assert len(data["items"]) == 2
+    assert data["summary"]["qty_remaining"] == 20
+    assert data["summary"]["stock_value_cents"] == 10 * 500 + 10 * 700
+    assert data["summary"]["avg_cost_cents"] == 600
+    oldest, newest = data["items"]
+
+    # Correct both layers: the oldest was entered ten times too high, the
+    # second delivery date and reference are fixed too.
+    fixed = client.patch(
+        f"/api/products/{product['id']}/layers",
+        json={"layers": [
+            {"id": oldest["id"], "buying_price": "0.50"},
+            {"id": newest["id"], "buying_price": "6.50", "received_at": "2026-01-05", "reference": "Invoice 42"},
+        ]},
+        headers=headers,
+    )
+    assert fixed.status_code == 200, fixed.get_json()
+    updated = fixed.get_json()
+    by_id = {row["id"]: row for row in updated["items"]}
+    assert by_id[oldest["id"]]["unit_cost_cents"] == 50
+    assert by_id[newest["id"]]["unit_cost_cents"] == 650
+    assert by_id[newest["id"]]["reference"] == "Invoice 42"
+    assert by_id[newest["id"]]["received_at"].startswith("2026-01-05")
+    assert updated["summary"]["stock_value_cents"] == 10 * 50 + 10 * 650
+
+    # The product detail now values stock at the corrected prices.
+    detail = client.get(f"/api/products/{product['id']}", headers=headers).get_json()["item"]
+    assert detail["stock_value_cents"] == 10 * 50 + 10 * 650
+
+    # The activity log spells out what each price changed from and to.
+    feed = client.get("/api/activity", query_string={"entity": "product"}, headers=headers).get_json()
+    entry = next(item for item in feed["items"] if item["action"] == "product.fifo_updated")
+    changes = entry["meta"]["changes"]
+    cost_change = next(change for change in changes
+                       if change["label"].startswith("FIFO buying price") and change["before"] == "$5.00")
+    assert cost_change["after"] == "$0.50"
+    assert "FIFO buying price" in entry["summary"]
+
+
+def test_fifo_layer_edit_refuses_used_up_layers_and_bad_prices(client, owner):
+    headers = owner["headers"]
+    product = make_product(client, headers, name="FIFO Guard", sku="FIFO-GRD",
+                           barcode="900000012", stock_qty=0, price="20.00", cost="0.00")
+    client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 3, "reason": "receive", "note": "Only batch", "buying_price": "5.00"},
+        headers=headers,
+    )
+    method = bootstrap(client)["payment_methods"][0]
+    sold = checkout(client, headers, product["id"], method["id"], 6000, qty=3)
+    assert sold.status_code == 201, sold.get_json()
+
+    layers = client.get(f"/api/products/{product['id']}/layers", headers=headers).get_json()
+    used = layers["items"][0]
+    assert used["editable"] is False
+
+    refused = client.patch(
+        f"/api/products/{product['id']}/layers",
+        json={"layers": [{"id": used["id"], "buying_price": "0.10"}]},
+        headers=headers,
+    )
+    assert refused.status_code == 422
+    assert "re-priced" in refused.get_json()["error"]["message"]
+
+    # A fresh delivery is editable, but negative or nonsense prices are refused.
+    restocked = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 2, "reason": "receive", "note": "Second batch", "buying_price": "6.00"},
+        headers=headers,
+    )
+    assert restocked.status_code == 200, restocked.get_json()
+    fresh = client.get(f"/api/products/{product['id']}/layers", headers=headers).get_json()["items"][-1]
+    assert fresh["editable"] is True
+
+    for bad in ("-1.00", "abc"):
+        rejected = client.patch(
+            f"/api/products/{product['id']}/layers",
+            json={"layers": [{"id": fresh["id"], "buying_price": bad}]},
+            headers=headers,
+        )
+        assert rejected.status_code == 422, rejected.get_json()
+    unknown = client.patch(
+        f"/api/products/{product['id']}/layers",
+        json={"layers": [{"id": 999999, "buying_price": "1.00"}]},
+        headers=headers,
+    )
+    assert unknown.status_code == 422
+
+
 def test_layby_reduces_stock_and_prints_a_statement(client, owner):
     headers = owner["headers"]
     product = make_product(client, headers, name="Layby Sofa", sku="LAY-1", barcode="900000002", stock_qty=6)

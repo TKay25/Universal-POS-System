@@ -381,7 +381,7 @@ export function openProductForm({
         hint: categories.length ? "" : "No categories yet — add one from Inventory → Categories.",
       }),
       field({ label: "Selling price", control: price, required: true, hint: `What customers pay, in ${currency().code}` }),
-      field({ label: "Buying price", control: cost, hint: "What you pay your supplier - used for profit." }),
+      field({ label: "Buying price", control: cost, hint: "What you pay your supplier - used for profit. The buying prices of stock already on hand are edited per FIFO layer from Inventory → FIFO buying prices." }),
       field({ label: "Tax rate", control: tax }),
       field({ label: "Unit", control: unit }),
     ]),

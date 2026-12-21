@@ -277,6 +277,12 @@ lists them — use this table instead.
 - **Buying price is asked for whenever stock comes in** — Receive stock and the Add side of
   Change stock both require it, and the API refuses a receipt without one. Inventory shows
   **Stock value (FIFO)** next to each product.
+- **FIFO buying prices are editable per layer** — a product's **More → FIFO buying prices**
+  (or the clickable FIFO average under Cost) lists every cost layer with its received date,
+  quantity left, buying price, stock value and reference. Correcting a layer re-prices the
+  stock still on hand (future FIFO cost, stock value and the Inventory ledger follow), keeps
+  past sales at the cost they were recorded at, and the activity log spells out every
+  `from → to` change. Fully sold layers stay visible but locked.
 - **Where the money came from** — every purchase also records its **funding source**:
   *profits from sales* or a *capital injection* (owner, loan or investor). Inventory's
   **Stock funding** card shows the split, the amount behind each source and the latest

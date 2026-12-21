@@ -39,7 +39,7 @@ const SOURCE_LABELS = {
   supplier_payment: "Supplier payment", supplier_payment_void: "Payment void",
   customer_invoice: "Customer invoice", customer_invoice_void: "Invoice void",
   customer_payment: "Customer receipt", customer_payment_void: "Receipt void",
-  stock_receipt: "Stock in", stock_adjustment: "Stock adjustment",
+  stock_receipt: "Stock in", stock_adjustment: "Stock adjustment", stock_revaluation: "Stock revaluation",
   layby_payment: "Lay-by payment", layby_cancel: "Lay-by cancel",
   store_credit: "Store credit", asset_purchase: "Asset purchase",
   asset_disposal: "Asset disposal", depreciation: "Depreciation",

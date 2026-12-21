@@ -521,6 +521,43 @@ def post_stock_movement(
     )
 
 
+def post_stock_revaluation(
+    company,
+    user,
+    *,
+    product,
+    delta_cents: int,
+    memo: str = "",
+    reference: str = "",
+) -> JournalEntry | None:
+    """Write the value of stock on hand up or down after a FIFO cost correction."""
+    delta = int(delta_cents or 0)
+    if delta == 0:
+        return None
+    ensure_chart(company)
+    label = memo or f"Stock revalued: {product.name}"
+    if delta > 0:
+        lines = [
+            {"system_key": "inventory", "debit_cents": delta, "memo": label},
+            {"system_key": "inventory_adjustments", "credit_cents": delta, "memo": label},
+        ]
+    else:
+        lines = [
+            {"system_key": "inventory_adjustments", "debit_cents": -delta, "memo": label},
+            {"system_key": "inventory", "credit_cents": -delta, "memo": label},
+        ]
+    return post_entry(
+        company,
+        entry_date=local_date(company),
+        lines=lines,
+        memo=label,
+        source_type="stock_revaluation",
+        reference=reference or product.sku or "",
+        user=user,
+        dedupe=False,
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Lay-bys & store credit
 # --------------------------------------------------------------------------- #

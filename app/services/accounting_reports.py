@@ -282,6 +282,7 @@ SOURCE_LABELS = {
     "customer_payment_void": "Voided customer receipts",
     "stock_receipt": "Stock receipts",
     "stock_adjustment": "Stock adjustments",
+    "stock_revaluation": "Stock revaluations",
     "layby_payment": "Lay-by payments",
     "layby_cancel": "Lay-by cancellations",
     "store_credit": "Store credit",

@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from flask import Blueprint, jsonify, request
 
@@ -35,6 +37,7 @@ from app.security import (
     permission_required,
 )
 from app.services import changelog
+from app.services.timezones import to_local
 from app.utils import csv_response, format_money, paginate, parse_date, search_arg, to_cents, utcnow, validate
 
 bp = Blueprint("catalog", __name__, url_prefix="/api")
@@ -721,6 +724,176 @@ def get_product(product_id: int):
         round(float(product.stock_qty or 0) * int(product.cost_cents or 0))
     )
     return jsonify({"item": data, "movements": [m.to_dict() for m in movements]})
+
+
+# --------------------------------------------------------------------------- #
+# FIFO cost layers (buying prices)
+# --------------------------------------------------------------------------- #
+def _layer_snapshots(layers, company) -> dict:
+    """Before/after snapshots of one product's cost layers, labelled per attribute."""
+    money = _money_display(company)
+    snap: dict = {}
+    for layer in layers:
+        when = to_local(layer.received_at, company)
+        day = when.strftime("%d %b %Y") if when else "—"
+        left = float(layer.qty_remaining or 0)
+        snap[f"layer_{layer.id}_cost"] = changelog.snapshot_field(
+            f"FIFO buying price ({day} · {left:g} left)",
+            int(layer.unit_cost_cents or 0),
+            money(layer.unit_cost_cents),
+        )
+        snap[f"layer_{layer.id}_date"] = changelog.snapshot_field(
+            f"FIFO received date (layer #{layer.id})",
+            when.date().isoformat() if when else "",
+            day,
+        )
+        snap[f"layer_{layer.id}_reference"] = changelog.snapshot_field(
+            f"FIFO reference (layer #{layer.id})", layer.reference or "",
+        )
+    return snap
+
+
+def _layer_price_cents(raw) -> int:
+    if raw in (None, ""):
+        raise bad_request("Enter a buying price for every layer.", {"buying_price": "Buying price is required."})
+    try:
+        amount = Decimal(str(raw).replace(",", "").strip())
+    except (InvalidOperation, AttributeError, ValueError):
+        raise bad_request("Buying price must be a valid amount.", {"buying_price": "Not a valid amount."})
+    if not amount.is_finite():
+        raise bad_request("Buying price must be a valid amount.", {"buying_price": "Not a valid amount."})
+    if amount < 0:
+        raise bad_request("Buying price cannot be negative.", {"buying_price": "Cannot be negative."})
+    return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _layer_received_at(raw, layer, company) -> datetime:
+    """Move a layer to a new local date, keeping the time of day it arrived."""
+    try:
+        day = date.fromisoformat(str(raw or "")[:10])
+    except ValueError:
+        raise bad_request("That received date is not valid.", {"received_at": "Use YYYY-MM-DD."})
+    local = to_local(layer.received_at, company)
+    if local is None:
+        return datetime.combine(day, datetime.min.time())
+    return datetime.combine(day, local.timetz()).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _product_layers_payload(company, product) -> dict:
+    layers = (
+        StockLayer.query.filter_by(company_id=company.id, product_id=product.id)
+        .order_by(StockLayer.received_at.asc(), StockLayer.id.asc())
+        .all()
+    )
+    items = []
+    qty = 0.0
+    value = 0.0
+    open_layers = 0
+    for layer in layers:
+        left = float(layer.qty_remaining or 0)
+        editable = left > 0.0005
+        if editable:
+            open_layers += 1
+            qty += left
+            value += left * int(layer.unit_cost_cents or 0)
+        data = layer.to_dict()
+        data["editable"] = editable
+        items.append(data)
+    return {
+        "product": {
+            "id": product.id,
+            "name": product.name,
+            "stock_qty": round(float(product.stock_qty or 0), 3),
+            "cost_cents": int(product.cost_cents or 0),
+            "price_cents": int(product.price_cents or 0),
+            "track_stock": bool(product.track_stock),
+        },
+        "items": items,
+        "summary": {
+            "layers": len(layers),
+            "open_layers": open_layers,
+            "qty_remaining": round(qty, 3),
+            "stock_value_cents": int(round(value)),
+            "avg_cost_cents": int(round(value / qty)) if qty > 0 else None,
+        },
+    }
+
+
+@bp.get("/products/<int:product_id>/layers")
+@login_required
+@company_required
+def list_product_layers(product_id: int):
+    company = current_company()
+    product = get_scoped(Product, product_id, company.id)
+    return jsonify(_product_layers_payload(company, product))
+
+
+@bp.patch("/products/<int:product_id>/layers")
+@login_required
+@company_required
+@permission_required("products.manage", "inventory.manage")
+def update_product_layers(product_id: int):
+    """Edit the buying price (and date/reference) of a product's FIFO layers."""
+    company = current_company()
+    product = get_scoped(Product, product_id, company.id)
+    body = request.get_json(silent=True) or {}
+    entries = body.get("layers")
+    if not isinstance(entries, list) or not entries:
+        raise bad_request("Send at least one cost layer to update.", {"layers": "No layers to update."})
+    layers = StockLayer.query.filter_by(company_id=company.id, product_id=product.id).all()
+    by_id = {layer.id: layer for layer in layers}
+    before = _layer_snapshots(layers, company)
+    updates: list[tuple[StockLayer, dict]] = []
+    for raw in entries:
+        if not isinstance(raw, dict):
+            raise bad_request("Each cost layer update must be an object.", {"layers": "Invalid layer."})
+        try:
+            layer_id = int(raw.get("id"))
+        except (TypeError, ValueError):
+            raise bad_request("Each cost layer needs an id.", {"layers": "Missing layer id."})
+        layer = by_id.get(layer_id)
+        if layer is None:
+            raise bad_request("That cost layer no longer exists. Reload and try again.", {"layers": "Unknown layer."})
+        if float(layer.qty_remaining or 0) <= 0.0005:
+            raise bad_request(
+                "Fully sold layers cannot be re-priced — their cost is already in past sales.",
+                {"layers": f"Layer #{layer.id} is used up."},
+            )
+        update: dict = {}
+        if "buying_price" in raw:
+            update["unit_cost_cents"] = _layer_price_cents(raw.get("buying_price"))
+        if "received_at" in raw:
+            update["received_at"] = _layer_received_at(raw.get("received_at"), layer, company)
+        if "reference" in raw:
+            update["reference"] = str(raw.get("reference") or "").strip()[:80]
+        if update:
+            updates.append((layer, update))
+
+    old_value = new_value = 0.0
+    for layer, update in updates:
+        left = float(layer.qty_remaining or 0)
+        old_value += left * int(layer.unit_cost_cents or 0)
+        new_value += left * int(update.get("unit_cost_cents", layer.unit_cost_cents) or 0)
+        for key, value in update.items():
+            setattr(layer, key, value)
+    db.session.flush()
+    delta = int(round(new_value - old_value))
+    if delta:
+        from app.services import accounting
+
+        accounting.post_stock_revaluation(
+            company, current_user(), product=product, delta_cents=delta,
+            memo=f"FIFO buying price corrected: {product.name}",
+            reference=product.sku or "",
+        )
+    db.session.commit()
+    after = _layer_snapshots(layers, company)
+    if before != after:
+        _audit_changes(
+            "product.fifo_updated", entity="product", entity_id=product.id,
+            before=before, after=after, prefix=f"Updated FIFO buying prices for {product.name}",
+        )
+    return jsonify(_product_layers_payload(company, product))
 
 
 @bp.patch("/products/<int:product_id>")

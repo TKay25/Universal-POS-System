@@ -422,6 +422,33 @@ def test_stock_receipts_and_adjustments_follow_funding(client, owner):
     assert earlier["capital_balance_cents"] == 6000  # balance still stands today
 
 
+def test_fifo_layer_price_edit_revalues_stock_in_the_ledger(client, owner):
+    """Correcting a FIFO buying price moves the Inventory account with it."""
+    headers = owner["headers"]
+    product = make_product(client, headers, name="Revalued Cable", sku="ACC-REV", barcode="910000099",
+                           stock_qty=0, price="30.00", cost="10.00")
+    received = client.post(
+        f"/api/products/{product['id']}/stock",
+        json={"mode": "delta", "qty": 10, "reason": "receive", "note": "Buy", "buying_price": "10.00",
+              "funding_source": "profit"},
+        headers=headers,
+    )
+    assert received.status_code == 200, received.get_json()
+    assert accounts(client, headers)["inventory"]["balance_cents"] == 10000
+
+    layers = client.get(f"/api/products/{product['id']}/layers", headers=headers).get_json()["items"]
+    patched = client.patch(
+        f"/api/products/{product['id']}/layers",
+        json={"layers": [{"id": layers[0]["id"], "buying_price": "8.00"}]},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.get_json()
+    chart = accounts(client, headers)
+    assert chart["inventory"]["balance_cents"] == 8000
+    assert chart["inventory_adjustments"]["balance_cents"] == 2000
+    assert trial(client, headers)["balanced"]
+
+
 def test_store_credit_refund_and_layby_deposits_hit_liabilities(client, owner):
     headers = owner["headers"]
     chart = accounts(client, headers)
