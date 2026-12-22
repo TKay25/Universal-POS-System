@@ -326,7 +326,10 @@ measured masonry — each card is placed into the shortest column, so wide scree
 three tight columns with no dead cells, and the layout re-flows when the window or sidebar
 changes width. The KPI strip leads with sales today, transactions and **gross profit**
 (with margin and average sale in the footnote), so profit — not ticket size — is always in
-view. The Reports tab ships sales, products,
+view. The *Management period* chips drive the whole strip as well as the cockpit: sales,
+gross profit and transactions recalculate for the chosen period, and the sales-trend and
+payment-mix cards name the period they are drawn from instead of a fixed "Last 30 days".
+The Reports tab ships sales, products,
 categories, payments, tax, cashiers, inventory valuation, **low stock**, stock movements,
 customers, refunds, cash drawer, lay-bys, branches and suppliers — with local date ranges,
 the global branch filter and a **user filter** that starts on *All users* and can be
@@ -391,7 +394,9 @@ shows each parked cart's lines and value so it can be resumed and charged later.
   Sales have From/To pickers next to the shortcuts, and the phone app adds a **Custom** chip
   with From/To dates that drives all of its tabs. Every screen — dashboard cockpit, reports,
   sales, phone app — opens on **Today**, and the dashboard adds a *Management period* chip
-  row (Today / 7 / 30 / 90 days) for widening the secondary panels without leaving the page.
+  row (Today / 7 / 30 / 90 days) that widens the KPI strip and cockpit without leaving the
+  page; a slower response from an earlier period is discarded so the figures on screen
+  always match the selected chip.
 - **Change stock in three separate tabs** — **Add stock** (quantity, buying price, funding
   source, note), **Remove stock** (quantity, reason such as wastage or returns, note) and
   **Set exact** (counted quantity, buying price and funding only when the count adds units).

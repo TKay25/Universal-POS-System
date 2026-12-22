@@ -28,11 +28,15 @@ export default async function dashboardView(ctx) {
   let catalogStale = false;
   /* The cockpit and insights default to today, like every other screen. */
   let presetDays = 0;
+  /* Bumped on every refresh or period switch, so a slower response from an
+     earlier period can never overwrite the figures of the period now shown. */
+  let dataToken = 0;
   const PRESETS = [["Today", 0], ["7 days", 6], ["30 days", 29], ["90 days", 89]];
 
   const currentRange = () => ({ from: isoDay(addDays(-presetDays)), to: isoDay() });
 
   async function load() {
+    const token = ++dataToken;
     const range = currentRange();
     const canReport = hasPerm("reports.view");
     const scope = branchQuery();
@@ -40,6 +44,7 @@ export default async function dashboardView(ctx) {
       get("/reports/dashboard", scope),
       canReport ? get("/reports/overview", { ...range, ...scope }).catch(() => null) : Promise.resolve(null),
     ]);
+    if (token !== dataToken) return;
     today = dashboardData;
     overview = overviewData || {};
     // Paint the numbers that matter first; the secondary panels arrive after.
@@ -48,13 +53,18 @@ export default async function dashboardView(ctx) {
 
     const secondary = [];
     if (canReport) {
-      secondary.push(get("/reports/insights", { ...range, ...scope }).then((data) => { insights = data; }).catch(() => null));
+      secondary.push(get("/reports/insights", { ...range, ...scope })
+        .then((data) => { if (token === dataToken) insights = data; })
+        .catch(() => null));
     }
     if (hasPerm("settings.manage")) {
-      secondary.push(get("/company/onboarding").then((data) => { onboarding = data; }).catch(() => null));
+      secondary.push(get("/company/onboarding")
+        .then((data) => { if (token === dataToken) onboarding = data; })
+        .catch(() => null));
     }
     if (!secondary.length) return;
     await Promise.all(secondary);
+    if (token !== dataToken) return;
     const scroller = el.closest(".view");
     const scrollTop = scroller?.scrollTop || 0;
     render();
@@ -64,6 +74,7 @@ export default async function dashboardView(ctx) {
   async function setPreset(days) {
     if (presetDays === days) return;
     presetDays = days;
+    const token = ++dataToken;
     const range = currentRange();
     const scope = branchQuery();
     render();
@@ -71,6 +82,7 @@ export default async function dashboardView(ctx) {
       get("/reports/overview", { ...range, ...scope }).catch(() => null),
       get("/reports/insights", { ...range, ...scope }).catch(() => null),
     ]);
+    if (token !== dataToken) return;
     if (overviewData) overview = overviewData;
     if (insightsData) insights = insightsData;
     const scroller = el.closest(".view");
@@ -94,6 +106,19 @@ export default async function dashboardView(ctx) {
     if (hour < 12) return "Good morning";
     if (hour < 18) return "Good afternoon";
     return "Good evening";
+  }
+
+  /* The chip label for the selected management period ("Today", "7 days"…). */
+  const activePreset = () => PRESETS.find(([, days]) => days === presetDays) || PRESETS[0];
+
+  /* Human label of the selected period, taken from the overview range the
+     server resolved (so it matches the data every card is drawn from). */
+  function periodRangeLabel() {
+    const from = overview?.range?.from;
+    const to = overview?.range?.to;
+    if (presetDays === 0) return "Today";
+    if (from && to) return `${date(from, { year: false })} – ${date(to)}`;
+    return `Last ${activePreset()[0]}`;
   }
 
   function render() {
@@ -131,11 +156,16 @@ export default async function dashboardView(ctx) {
       el.appendChild(h("div", { class: "banner-stack" }, alertBox(announcement.title, announcement.level === "critical" ? "danger" : announcement.level === "warning" ? "warning" : "info")));
     }
 
-    const cards = today.cards || {};
+    /* The KPI row follows the management period: overview is fetched for the
+       selected range, so its cards move with the chips. Low stock is a live
+       snapshot of the shelf and stays on today's query like before. */
+    const dayCards = today.cards || {};
+    const cards = canReport && overview?.cards ? overview.cards : dayCards;
+    const salesLabel = presetDays === 0 ? "Sales today" : `Sales · ${activePreset()[0]}`;
     const kpis = [];
     if (widgets.has("sales_today")) {
       kpis.push(statCard({
-        label: "Sales today", value: money(cards.sales_cents), icon: "cash",
+        label: salesLabel, value: money(cards.sales_cents), icon: "cash",
         foot: `${number(cards.transactions)} transactions`, tone: "",
       }));
     }
@@ -161,7 +191,7 @@ export default async function dashboardView(ctx) {
       const lowStockCount = Number(today.low_stock_count ?? (today.low_stock || []).length);
       kpis.push(statCard({
         label: "Low stock", value: number(lowStockCount), icon: "layers",
-        foot: lowStockCount ? "Needs attention" : "Everything stocked",
+        foot: lowStockCount ? "Needs attention · current shelf" : "Everything stocked",
         tone: lowStockCount ? "warning" : "success",
         onClick: canSeeInventory ? () => ctx.navigate("/inventory") : null,
       }));
@@ -176,7 +206,7 @@ export default async function dashboardView(ctx) {
       const series = overview.series || [];
       grid.appendChild(h("div", { class: "span-8" }, sectionCard({
         title: "Sales trend",
-        subtitle: "Last 30 days",
+        subtitle: periodRangeLabel(),
         actions: badge("Gross " + money((overview.cards || {}).sales_cents), "primary"),
         body: series.length
           ? areaChart({
@@ -193,7 +223,7 @@ export default async function dashboardView(ctx) {
       const mixes = (overview.payment_mix || []).slice(0, 6);
       grid.appendChild(h("div", { class: "span-4" }, sectionCard({
         title: "Payment mix",
-        subtitle: "Last 30 days",
+        subtitle: periodRangeLabel(),
         body: mixes.length
           ? h("div", { class: "col items-center gap-3" },
             donutChart({
@@ -286,7 +316,7 @@ export default async function dashboardView(ctx) {
 
   function renderInsights(data) {
     const growth = data.revenue.growth_percent;
-    const periodLabel = data.period?.label || "Last 30 days";
+    const periodLabel = data.period?.label || periodRangeLabel();
     /* Cards vary a lot in height, so a plain grid leaves holes. Collect them first,
      then stack them into the shortest column - no empty cells at any width. */
     const cards = [];
